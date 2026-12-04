@@ -1,0 +1,3250 @@
+-- // DELTA EXECUTOR OPTIMIZED AUTO-FARM (nemo) - PERSISTENT BLACK SCREEN & LIVE STATUS \\ --
+local CACHE_FILE = "NemoAutoFarm_Cache.lua"
+
+local SELF_SCRIPT_SOURCE = [=[
+repeat task.wait(0.2) until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+while not LP do
+    task.wait(0.1)
+    LP = Players.LocalPlayer
+end
+
+local RS = game:GetService("RunService")
+local WS = workspace
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TS = game:GetService("TeleportService")
+local TeleportService = TS
+local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
+local UIS = game:GetService("UserInputService")
+local MaterialService = game:GetService("MaterialService")
+
+if getgenv().NEMO_BOOT_TIME and (tick() - getgenv().NEMO_BOOT_TIME) < 3 then
+    return
+end
+getgenv().NEMO_BOOT_TIME = tick()
+getgenv().NEMO_RUN_ID = (getgenv().NEMO_RUN_ID or 0) + 1
+local MY_RUN_ID = getgenv().NEMO_RUN_ID
+
+local RE = ReplicatedStorage:FindFirstChild("MainEvent") or ReplicatedStorage:WaitForChild("MainEvent", 10)
+local LastRemoteFireAt = 0
+local function FireMainEvent(...)
+    if not RE or not RE.Parent then
+        RE = ReplicatedStorage:FindFirstChild("MainEvent")
+    end
+    if RE then
+        local now = os.clock()
+        if (now - LastRemoteFireAt) < 0.045 then
+            task.wait(0.045 - (now - LastRemoteFireAt))
+        end
+        LastRemoteFireAt = os.clock()
+        RE:FireServer(...)
+    end
+end
+
+local LastClickFireAt = 0
+local function SafeFireClickDetector(cd)
+    if not cd then return end
+    local now = os.clock()
+    if (now - LastClickFireAt) < 0.06 then
+        task.wait(0.06 - (now - LastClickFireAt))
+    end
+    LastClickFireAt = os.clock()
+    pcall(function() fireclickdetector(cd, 0) end)
+    pcall(function() fireclickdetector(cd) end)
+end
+
+local STATS_FILENAME = "NemoHubOpMoney_Stats.txt"
+local HISTORY_FILENAME = "NemoHubOpMoney_History.txt"
+local CONFIG_FILENAME = "NemoHubOpMoney_Config.txt"
+
+local AutoRunScriptEnabled = false
+local CustomScriptSource = ""
+local LanguageEnabled = false
+local SelectedLanguage = "TH"
+local NormalModeEnabled = false
+local KaiTanModeEnabled = true
+local AntiStompEnabled = false
+local AutoUncuffEnabled = false
+local AntiReportEnabled = false
+local AntiReportOccasionalEnabled = true
+local AntiStaffEnabled = true
+local AntiStaffAction = "Notify & Kick"
+
+local AntiReport = {
+    WatcherEnabled = false,
+    Action = "StandStill",
+    StandStillDuration = 5,
+    IsPaused = false,
+}
+
+local LANG_LABEL_TO_CODE = {
+    ["ภาษาไทย"] = "TH", ["TH"] = "TH",
+    ["ภาษาอังกฤษ"] = "EN", ["English"] = "EN", ["EN"] = "EN",
+    ["ภาษาจีน"] = "ZH", ["中文"] = "ZH", ["ZH"] = "ZH"
+}
+
+local LANG_CODE_TO_LABEL = {
+    ["TH"] = "ภาษาไทย",
+    ["EN"] = "ภาษาอังกฤษ",
+    ["ZH"] = "ภาษาจีน"
+}
+
+local LANG_PACK = {
+    ["TH"] = {
+        subTitle = "ฟามเงินหาใช้เองby nemo",
+        autoFarmTitle = "Auto Farm",
+        autoFarmDesc = "เปิด/ปิด การทำงานของระบบฟาร์มเงินออโต้",
+        autoFarmOn = "เปิดการทำงานของ Auto Farm แล้ว",
+        autoFarmOff = "ปิดการทำงานของ Auto Farm แล้ว",
+        startFarmTitle = "Start Farm Manually",
+        startFarmDesc = "เริ่มทำงานฟาร์มเงินด้วยตนเองทันที",
+        forceHopTitle = "Force Server Hop",
+        forceHopDesc = "ย้ายไปเซิร์ฟเวอร์อื่นทันที",
+        resetStatsTitle = "Reset Stats",
+        resetStatsDesc = "ล้างค่าสถิติ Session และ All Time",
+        resetStatsDone = "รีเซ็ตสถิติ Session และ All Time เรียบร้อยแล้ว",
+        sessionGained = "Session Gained",
+        moneyPerMin = "Session Money/Min",
+        moneyPerHour = "Session Money/Hour",
+        totalGained = "Total Gained (All Time)",
+        avgMoneyPerHour = "Average Money/Hour",
+        autoRunTitle = "Auto Run Script",
+        autoRunDesc = "เปิด/ปิด การรันสคริปต์อัตโนมัติเมื่อย้ายเซิร์ฟเวอร์",
+        autoRunOn = "เปิดออโตรันเมื่อย้ายเซิร์ฟแล้ว",
+        autoRunOff = "ปิดออโตรันเมื่อย้ายเซิร์ฟแล้ว",
+        customInputTitle = "ช่องสคริปต์ / ลิงก์รันเอง",
+        customInputPlaceholder = "วาง URL หรือโค้ด Lua ที่นี่...",
+        runNowTitle = "รันสคริปต์ในช่องตอนนี้",
+        runNowDesc = "รันลิงก์หรือโค้ด Lua ที่กรอกไว้ในช่องด้านบนทันที",
+        runNowOk = "รันสคริปต์จากช่องเรียบร้อยแล้ว",
+        runNowErr = "กรุณาวาง URL หรือโค้ด Lua ให้ถูกต้องก่อน",
+        blackScreenTitle = "Black Screen",
+        blackScreenDesc = "เปิด/ปิด จอดำ AFK แสดงสถานะและยอดเงินที่ได้",
+        blackScreenOn = "เปิดจอดำ (ลดความร้อน/ประหยัดแบต)",
+        blackScreenOff = "ปิดจอดำแล้ว",
+        blackWalletPrefix = "เงินในตัว: $",
+        blackMoneyPrefix = "เงินที่ได้: $",
+        blackSubPrefix = "เซิร์ฟนี้: $",
+        blackSubMid = " | รวมทั้งหมด: $",
+        blackStatusPrefix = "สถานะ: ",
+        exitBlackText = "ปิดจอดำ (ON)",
+        langToggleTitle = "เปิดใช้งานระบบเปลี่ยนภาษา",
+        langToggleDesc = "ปิดอยู่เริ่มต้น กดเปิดก่อนจึงจะเปลี่ยนภาษาตามตัวเลือก",
+        langToggleOn = "เปิดระบบเปลี่ยนภาษาแล้ว",
+        langToggleOff = "ปิดระบบเปลี่ยนภาษาแล้ว (กลับเป็นภาษาไทย)",
+        langSelectTitle = "เลือกภาษา",
+        langSelectDesc = "เลือก ภาษาไทย / ภาษาอังกฤษ / ภาษาจีน",
+        langChanged = "เปลี่ยนภาษาเป็น: ภาษาไทย",
+        kaiTanOpenAllFarmTitle = "เปิดทั้งหมด เฉพาะฟาร์ม",
+        kaiTanOpenAllFarmDesc = "โหมดไก่ตันเปิดค้างตลอดจนกว่าจะกดเปิดโหมดธรรมดา",
+        kaiTanOpenAllFarmDone = "โหมดไก่ตันทำงานค้างอยู่จนกว่าจะกดเปิดโหมดธรรมดา",
+        normalModeTitle = "โหมดธรรมดา",
+        normalModeDesc = "เปิดแล้วปิดทุกฟังก์ชันและยกเลิกโหมดไก่ตัน ไม่ทำงานยกเว้นกดเปิดเอง",
+        normalModeOn = "เปิดโหมดธรรมดาแล้ว ปิดทุกฟังก์ชันและโหมดไก่ตัน",
+        normalModeOff = "ปิดโหมดธรรมดาแล้ว และเปิดโหมดไก่ตันต่ออัตโนมัติ",
+        normalModeBlocked = "อยู่ในโหมดธรรมดา หากต้องการใช้ให้กดเปิดเองโดยเฉพาะ",
+        antiStompTitle = "Anti Stomp",
+        antiStompDesc = "ปิดอยู่เริ่มต้น กดเปิดเองจึงจะทำงาน",
+        antiStompOn = "เปิดใช้งาน Anti Stomp แล้ว",
+        antiStompOff = "ปิดใช้งาน Anti Stomp แล้ว",
+        autoUncuffTitle = "Auto Uncuff (Key $141)",
+        autoUncuffDesc = "กดเปิด/ปิด ตรวจจับเมื่อโดนจับใส่กุญแจมือ แล้ววาปไปซื้อ Key $141 ปลดล็อก",
+        autoUncuffOn = "เปิดใช้งาน Auto Uncuff (Key $141) แล้ว",
+        autoUncuffOff = "ปิดใช้งาน Auto Uncuff แล้ว",
+        antiReportTitle = "Anti Report (บางครั้ง)",
+        antiReportDesc = "สลับเปิด Anti Report เป็นบางครั้งอัตโนมัติ หรือกดเปิด/ปิดเอง",
+        antiReportOn = "เปิดใช้งาน Anti Report แล้ว",
+        antiReportOff = "ปิดใช้งาน Anti Report แล้ว",
+        antiReportActionTitle = "Anti Report Action",
+        antiReportActionDesc = "เลือกโหมดเมื่อตรวจพบ Report: StandStill หรือ Rejoin",
+        detectStaffTitle = "Detect Staff",
+        detectStaffDesc = "เปิดไว้ตลอด: ตรวจจับ Staff ในเซิร์ฟเวอร์ผ่าน MaterialService",
+        detectStaffLocked = "Detect Staff เปิดใช้งานค้างไว้ตลอด",
+        staffActionTitle = "Action",
+        staffActionDesc = "เลือกการทำงานเมื่อพบ Staff: Notify / Hop / Notify & Hop",
+        statusIdle = "พร้อมทำงาน / รอคำสั่ง",
+        statusLoadingChar = "กำลังโหลดตัวละครและข้อมูล...",
+        statusBuyingGun = "กำลังซื้อปืน [Drum-Shotgun]...",
+        statusBuyingAmmo = "กำลังซื้อและรีโหลดกระสุน...",
+        statusOpeningDoor = "กำลังปาระเบิดเปิดประตู Vault...",
+        statusFarming = "กำลังฟาร์ม Vault...",
+        statusCollectingMoney = "กำลังเก็บเงิน Vault ให้หมดทุกตู้ (เก็บได้แล้ว $",
+        statusUncuffing = "โดนจับกุญแจมือ กำลังวาปไปซื้อ Key ($141) ปลดล็อก...",
+        statusHopping = "กำลังย้ายเซิร์ฟเวอร์...",
+        statusNormalMode = "โหมดธรรมดา (หยุดทำงานอัตโนมัติ)"
+    },
+    ["EN"] = {
+        subTitle = "Auto Farm by nemo",
+        autoFarmTitle = "Auto Farm", autoFarmDesc = "Enable or disable auto farming loop",
+        autoFarmOn = "Auto Farm enabled", autoFarmOff = "Auto Farm disabled",
+        startFarmTitle = "Start Farm Manually", startFarmDesc = "Start farming manually right now",
+        forceHopTitle = "Force Server Hop", forceHopDesc = "Hop to another server immediately",
+        resetStatsTitle = "Reset Stats", resetStatsDesc = "Clear Session and All Time stats",
+        resetStatsDone = "Session and All Time stats reset",
+        sessionGained = "Session Gained", moneyPerMin = "Session Money/Min",
+        moneyPerHour = "Session Money/Hour", totalGained = "Total Gained (All Time)",
+        avgMoneyPerHour = "Average Money/Hour",
+        autoRunTitle = "Auto Run Script", autoRunDesc = "Auto-run script on server hop",
+        autoRunOn = "Auto Run on server hop enabled", autoRunOff = "Auto Run on server hop disabled",
+        customInputTitle = "Custom Script / URL Box", customInputPlaceholder = "Paste URL or Lua code here...",
+        runNowTitle = "Run Script in Box Now", runNowDesc = "Execute URL or Lua code in box immediately",
+        runNowOk = "Script in box executed", runNowErr = "Please enter a valid URL or Lua code first",
+        blackScreenTitle = "Black Screen", blackScreenDesc = "Toggle AFK black screen, status & money counter",
+        blackScreenOn = "Black screen enabled", blackScreenOff = "Black screen disabled",
+        blackWalletPrefix = "Wallet: $", blackMoneyPrefix = "Earned: $",
+        blackSubPrefix = "Server: $", blackSubMid = " | Total: $",
+        blackStatusPrefix = "Status: ", exitBlackText = "Exit Black Screen (ON)",
+        langToggleTitle = "Enable Language Switcher", langToggleDesc = "Off by default; turn on to apply selected language",
+        langToggleOn = "Language switcher enabled", langToggleOff = "Language switcher disabled (Thai)",
+        langSelectTitle = "Select Language", langSelectDesc = "Choose Thai / English / Chinese",
+        langChanged = "Language set to: English",
+        kaiTanOpenAllFarmTitle = "เปิดทั้งหมด เฉพาะฟาร์ม", kaiTanOpenAllFarmDesc = "Kai Tan mode stays ON until Normal Mode is enabled",
+        kaiTanOpenAllFarmDone = "Kai Tan mode active until Normal Mode is enabled",
+        normalModeTitle = "โหมดธรรมดา", normalModeDesc = "Disables all functions and Kai Tan mode unless toggled individually",
+        normalModeOn = "Normal Mode ON: all functions and Kai Tan mode disabled",
+        normalModeOff = "Normal Mode OFF: Kai Tan mode restored",
+        normalModeBlocked = "Normal Mode is ON; toggle the feature directly to use",
+        antiStompTitle = "Anti Stomp", antiStompDesc = "Off by default; only runs when manually toggled ON",
+        antiStompOn = "Anti Stomp enabled", antiStompOff = "Anti Stomp disabled",
+        autoUncuffTitle = "Auto Uncuff (Key $141)", autoUncuffDesc = "Toggle handcuff detection, TP to buy Key ($141) & unlock",
+        autoUncuffOn = "Auto Uncuff (Key $141) enabled", autoUncuffOff = "Auto Uncuff disabled",
+        antiReportTitle = "Anti Report (Occasional)", antiReportDesc = "Automatically enables Anti Report occasionally or toggle manually",
+        antiReportOn = "Anti Report enabled", antiReportOff = "Anti Report disabled",
+        antiReportActionTitle = "Anti Report Action", antiReportActionDesc = "Choose action on report trigger: StandStill or Rejoin",
+        detectStaffTitle = "Detect Staff", detectStaffDesc = "Always ON: Detect staff in server via MaterialService",
+        detectStaffLocked = "Detect Staff stays enabled at all times",
+        staffActionTitle = "Action", staffActionDesc = "Choose action when staff detected: Notify / Hop / Notify & Hop",
+        statusIdle = "Ready / Idle", statusLoadingChar = "Loading character & data...",
+        statusBuyingGun = "Buying [Drum-Shotgun]...", statusBuyingAmmo = "Buying & reloading ammo...",
+        statusOpeningDoor = "Throwing grenade at Vault door...", statusFarming = "Farming Vaults...",
+        statusCollectingMoney = "Collecting all Vault cash (Earned $", statusUncuffing = "Handcuffed! TP to buy Key ($141) & unlock...",
+        statusHopping = "Server hopping...", statusNormalMode = "Normal Mode (Paused)"
+    },
+    ["ZH"] = {
+        subTitle = "nemo 自动刷钱脚本",
+        autoFarmTitle = "Auto Farm", autoFarmDesc = "开启/关闭 自动刷钱循环",
+        autoFarmOn = "已开启 Auto Farm", autoFarmOff = "已关闭 Auto Farm",
+        startFarmTitle = "Start Farm Manually", startFarmDesc = "立即手动开始刷钱",
+        forceHopTitle = "Force Server Hop", forceHopDesc = "立即切换服务器",
+        resetStatsTitle = "Reset Stats", resetStatsDesc = "清除单次与累计统计",
+        resetStatsDone = "已重置统计数据",
+        sessionGained = "Session Gained", moneyPerMin = "Session Money/Min",
+        moneyPerHour = "Session Money/Hour", totalGained = "Total Gained (All Time)",
+        avgMoneyPerHour = "Average Money/Hour",
+        autoRunTitle = "Auto Run Script", autoRunDesc = "换服时自动运行脚本开关",
+        autoRunOn = "已开启换服自动运行", autoRunOff = "已关闭换服自动运行",
+        customInputTitle = "自定义脚本 / 链接输入框", customInputPlaceholder = "在此粘贴 URL 或 Lua 代码...",
+        runNowTitle = "立即运行框内脚本", runNowDesc = "立即执行输入框中的链接或 Lua 代码",
+        runNowOk = "已运行框内脚本", runNowErr = "请先输入有效的 URL 或 Lua 代码",
+        blackScreenTitle = "Black Screen", blackScreenDesc = "开启/关闭 AFK 黑屏并显示状态与收益",
+        blackScreenOn = "已开启黑屏", blackScreenOff = "已关闭黑屏",
+        blackWalletPrefix = "当前现金: $", blackMoneyPrefix = "已获得金额: $",
+        blackSubPrefix = "本服: $", blackSubMid = " | 累计: $",
+        blackStatusPrefix = "状态: ", exitBlackText = "关闭黑屏 (ON)",
+        langToggleTitle = "启用语言切换开关", langToggleDesc = "默认关闭，开启后按下方选择切换语言",
+        langToggleOn = "已启用语言切换", langToggleOff = "已关闭语言切换（恢复泰语）",
+        langSelectTitle = "选择语言", langSelectDesc = "选择 泰语 / 英语 / 中文",
+        langChanged = "已切换语言为: 中文",
+        kaiTanOpenAllFarmTitle = "เปิดทั้งหมด เฉพาะฟาร์ม", kaiTanOpenAllFarmDesc = "刷钱模式持续开启直到开启普通模式",
+        kaiTanOpenAllFarmDone = "刷钱模式已持续运行直到开启普通模式",
+        normalModeTitle = "โหมดธรรมดา", normalModeDesc = "开启后关闭所有功能并取消刷钱模式，除非单独手动开启",
+        normalModeOn = "已开启普通模式，已关闭所有功能与刷钱模式",
+        normalModeOff = "已关闭普通模式，恢复刷钱模式",
+        normalModeBlocked = "普通模式下已暂停，请单独手动开启",
+        antiStompTitle = "Anti Stomp", antiStompDesc = "默认关闭，仅在手动开启后生效",
+        antiStompOn = "已开启 Anti Stomp", antiStompOff = "已关闭 Anti Stomp",
+        autoUncuffTitle = "Auto Uncuff (Key $141)", autoUncuffDesc = "开关检测被戴手铐，传送购买 $141 Key 并解锁",
+        autoUncuffOn = "已开启 Auto Uncuff (Key $141)", autoUncuffOff = "已关闭 Auto Uncuff",
+        antiReportTitle = "Anti Report (偶尔)", antiReportDesc = "自动偶尔开启反举报或手动切换",
+        antiReportOn = "已开启 Anti Report", antiReportOff = "已关闭 Anti Report",
+        antiReportActionTitle = "Anti Report Action", antiReportActionDesc = "选择举报触发时的操作：StandStill 或 Rejoin",
+        detectStaffTitle = "Detect Staff", detectStaffDesc = "保持开启：通过 MaterialService 检测服务器内的 Staff",
+        detectStaffLocked = "Detect Staff 保持开启状态",
+        staffActionTitle = "Action", staffActionDesc = "检测到 Staff 时的操作：Notify / Hop / Notify & Hop",
+        statusIdle = "待机中", statusLoadingChar = "正在加载角色与数据...",
+        statusBuyingGun = "正在购买 [Drum-Shotgun]...", statusBuyingAmmo = "正在购买并换弹...",
+        statusOpeningDoor = "正在炸开 Vault 门...", statusFarming = "正在刷 Vault...",
+        statusCollectingMoney = "正在捡完所有 Vault 柜资金（已获得 $", statusUncuffing = "被戴手铐！正在传送购买 $141 Key 解锁...",
+        statusHopping = "正在切换服务器...", statusNormalMode = "普通模式（已暂停）"
+    }
+}
+
+local function NormalizeLangValue(val)
+    if type(val) == "table" then
+        for k, v in pairs(val) do
+            if v == true and LANG_LABEL_TO_CODE[tostring(k)] then
+                return LANG_LABEL_TO_CODE[tostring(k)]
+            end
+        end
+        for k in pairs(val) do
+            if LANG_LABEL_TO_CODE[tostring(k)] then
+                return LANG_LABEL_TO_CODE[tostring(k)]
+            end
+        end
+    elseif type(val) == "string" then
+        local clean = val:match("^%s*(.-)%s*$")
+        if LANG_LABEL_TO_CODE[clean] then
+            return LANG_LABEL_TO_CODE[clean]
+        end
+    end
+    return SelectedLanguage or "TH"
+end
+
+local function GetActiveLangCode()
+    if not LanguageEnabled then return "TH" end
+    return LANG_PACK[SelectedLanguage] and SelectedLanguage or "TH"
+end
+
+local function T(key)
+    local pack = LANG_PACK[GetActiveLangCode()] or LANG_PACK["TH"]
+    return pack[key] or LANG_PACK["TH"][key] or key
+end
+
+local function FormatComma(amount)
+    local formatted = tostring(math.floor(tonumber(amount) or 0))
+    while true do
+        local k
+        formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+        if k == 0 then break end
+    end
+    return formatted
+end
+
+local function SaveConfig()
+    pcall(function()
+        if not writefile then return end
+        local cfg = {
+            autoRunEnabled = AutoRunScriptEnabled,
+            customScript = CustomScriptSource,
+            languageEnabled = LanguageEnabled,
+            selectedLanguage = SelectedLanguage,
+            normalModeEnabled = NormalModeEnabled,
+            kaiTanModeEnabled = KaiTanModeEnabled,
+            antiStompEnabled = false,
+            autoUncuffEnabled = AutoUncuffEnabled,
+            antiReportEnabled = AntiReportEnabled,
+            antiReportOccasionalEnabled = AntiReportOccasionalEnabled,
+            antiReportAction = AntiReport.Action,
+            antiStaffEnabled = AntiStaffEnabled,
+            antiStaffAction = AntiStaffAction
+        }
+        writefile(CONFIG_FILENAME, HttpService:JSONEncode(cfg))
+    end)
+end
+
+local function LoadConfig()
+    pcall(function()
+        if isfile and readfile and isfile(CONFIG_FILENAME) then
+            local cfg = HttpService:JSONDecode(readfile(CONFIG_FILENAME))
+            if type(cfg.autoRunEnabled) == "boolean" then AutoRunScriptEnabled = cfg.autoRunEnabled end
+            if type(cfg.customScript) == "string" then CustomScriptSource = cfg.customScript end
+            if type(cfg.languageEnabled) == "boolean" then LanguageEnabled = cfg.languageEnabled end
+            if type(cfg.selectedLanguage) == "string" then SelectedLanguage = NormalizeLangValue(cfg.selectedLanguage) end
+            if type(cfg.normalModeEnabled) == "boolean" then NormalModeEnabled = cfg.normalModeEnabled end
+            if type(cfg.kaiTanModeEnabled) == "boolean" then KaiTanModeEnabled = cfg.kaiTanModeEnabled end
+            if type(cfg.autoUncuffEnabled) == "boolean" then AutoUncuffEnabled = cfg.autoUncuffEnabled end
+            if type(cfg.antiReportOccasionalEnabled) == "boolean" then AntiReportOccasionalEnabled = cfg.antiReportOccasionalEnabled end
+            if type(cfg.antiReportAction) == "string" and (cfg.antiReportAction == "StandStill" or cfg.antiReportAction == "Rejoin") then
+                AntiReport.Action = cfg.antiReportAction
+            end
+            if type(cfg.antiStaffEnabled) == "boolean" then AntiStaffEnabled = cfg.antiStaffEnabled end
+            if type(cfg.antiStaffAction) == "string" then
+                local act = cfg.antiStaffAction
+                if act == "Notify" or act == "Kick" or act == "Notify & Kick" or act == "Hop" or act == "Notify & Hop" then
+                    AntiStaffAction = act
+                end
+            end
+        end
+    end)
+end
+
+LoadConfig()
+LanguageEnabled = false
+AntiStompEnabled = false
+AntiReportEnabled = false
+AntiReportOccasionalEnabled = not NormalModeEnabled
+AntiReport.WatcherEnabled = false
+AntiReport.IsPaused = false
+if not NormalModeEnabled then
+    KaiTanModeEnabled = true
+    AntiStaffEnabled = true
+end
+SaveConfig()
+
+local function ExecuteCustomScript(rawInput)
+    if not rawInput or rawInput:match("^%s*$") then return false end
+    local trimmed = rawInput:match("^%s*(.-)%s*$")
+    local fn, err
+    if trimmed:match("^https?://") then
+        local ok, body = pcall(function() return game:HttpGet(trimmed) end)
+        if not ok or not body then return false end
+        fn, err = loadstring(body)
+    else
+        fn, err = loadstring(trimmed)
+    end
+    if fn and not err then
+        task.spawn(function() pcall(fn) end)
+        return true
+    end
+    return false
+end
+
+local function QueueDeltaTeleport()
+    local q = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+    if not q then return end
+    SaveConfig()
+    pcall(function()
+        if not NormalModeEnabled then
+            q([[
+                repeat task.wait(0.2) until game:IsLoaded()
+                task.wait(1.2)
+                if isfile and readfile and isfile("NemoAutoFarm_Cache.lua") then
+                    local fn = loadstring(readfile("NemoAutoFarm_Cache.lua"))
+                    if fn then fn() end
+                end
+            ]])
+        end
+    end)
+end
+
+local function ClearOldUI()
+    pcall(function()
+        if getgenv().NEMO_PREV_WINDOW then
+            pcall(function()
+                if getgenv().NEMO_PREV_WINDOW.Destroy then getgenv().NEMO_PREV_WINDOW:Destroy()
+                elseif getgenv().NEMO_PREV_WINDOW.Close then getgenv().NEMO_PREV_WINDOW:Close() end
+            end)
+            getgenv().NEMO_PREV_WINDOW = nil
+        end
+        if getgenv().NEMO_ACTIVE_GUIS then
+            for _, oldGui in ipairs(getgenv().NEMO_ACTIVE_GUIS) do
+                pcall(function() if oldGui and oldGui.Parent then oldGui:Destroy() end end)
+            end
+        end
+        getgenv().NEMO_ACTIVE_GUIS = {}
+        local targets = { game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }
+        if gethui then
+            local ok, h = pcall(gethui)
+            if ok and h then table.insert(targets, h) end
+        end
+        for _, parent in ipairs(targets) do
+            if parent then
+                for _, gui in ipairs(parent:GetChildren()) do
+                    if gui:IsA("ScreenGui") then
+                        local isFluentDescendant = false
+                        for _, desc in ipairs(gui:GetDescendants()) do
+                            if desc:IsA("TextLabel") and (desc.Text == "nemo" or desc.Text == "ฟามเงินหาใช้เองby nemo" or desc.Text == "Auto Farm by nemo" or desc.Text == "nemo 自动刷钱脚本") then
+                                isFluentDescendant = true
+                                break
+                            end
+                        end
+                        if gui.Name == "Rayfield" or gui.Name == "OPTIMIZED FARM" or gui.Name == "NemoToggleUI"
+                            or gui.Name == "NemoBlackScreenGui" or gui.Name == "Fluent" or gui.Name == "NemoFluentGui"
+                            or isFluentDescendant then
+                            gui:Destroy()
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+ClearOldUI()
+pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+
+local Fluent
+local fluentUrls = {
+    "https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua",
+    "https://raw.githubusercontent.com/dawid-scripts/Fluent/master/main.lua"
+}
+for _, url in ipairs(fluentUrls) do
+    local ok, res = pcall(function() return loadstring(game:HttpGet(url))() end)
+    if ok and res then Fluent = res break end
+end
+if not Fluent then
+    getgenv().NEMO_BOOT_TIME = nil
+    warn("[nemo] โหลด Fluent UI ไม่สำเร็จ")
+    return
+end
+
+local function Notify(title, content, duration)
+    if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    pcall(function()
+        Fluent:Notify({ Title = title or "nemo", Content = content or "", Duration = duration or 3.5 })
+    end)
+end
+
+local existingScreenGuis = {}
+pcall(function()
+    local targets = { game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }
+    if gethui then
+        local ok, h = pcall(gethui)
+        if ok and h then table.insert(targets, h) end
+    end
+    for _, parent in ipairs(targets) do
+        if parent then
+            for _, gui in ipairs(parent:GetChildren()) do
+                if gui:IsA("ScreenGui") then existingScreenGuis[gui] = true end
+            end
+        end
+    end
+end)
+
+local Window = Fluent:CreateWindow({
+    Title = "nemo",
+    SubTitle = T("subTitle"),
+    TabWidth = 120,
+    Size = UDim2.fromOffset(470, 360),
+    Acrylic = false,
+    Theme = "Dark",
+    MinimizeKey = Enum.KeyCode.LeftControl
+})
+getgenv().NEMO_PREV_WINDOW = Window
+
+pcall(function()
+    local targets = { game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }
+    if gethui then
+        local ok, h = pcall(gethui)
+        if ok and h then table.insert(targets, h) end
+    end
+    for _, parent in ipairs(targets) do
+        if parent then
+            for _, gui in ipairs(parent:GetChildren()) do
+                if gui:IsA("ScreenGui") and not existingScreenGuis[gui] then
+                    gui.Name = "NemoFluentGui"
+                    table.insert(getgenv().NEMO_ACTIVE_GUIS, gui)
+                end
+            end
+        end
+    end
+end)
+
+local Tabs = {
+    Main = Window:AddTab({ Title = "Main", Icon = "" }),
+    AutoRum = Window:AddTab({ Title = "auto rum", Icon = "" }),
+    Lang = Window:AddTab({ Title = "เลือกภาษาต่าง", Icon = "" }),
+    KaiTan = Window:AddTab({ Title = "ไก่ตันเงิน", Icon = "" }),
+    Aimbot = Window:AddTab({ Title = "aimbot", Icon = "" }),
+    ESP = Window:AddTab({ Title = "esp", Icon = "" }),
+    SilentAim = Window:AddTab({ Title = "silent aim", Icon = "" }),
+    Hitbox = Window:AddTab({ Title = "hitbox", Icon = "" })
+}
+
+local SafeCFrame = CFrame.new(-657.105, -45.438, -285.495)
+local IdlePosition = SafeCFrame * CFrame.new(0, 20, 0)
+local LockingPosition = IdlePosition
+local IsLocking = false
+local KOCount = 0
+local CameraLock = false
+local IsHopping = false
+local AutoFarmEnabled = false
+local IsSyncingUI = false
+local CurrentStatusKey = "statusIdle"
+local CurrentStatusExtra = ""
+local AntiStompBusy = false
+local AutoUncuffBusy = false
+local AntiReportTriggered = false
+local DetectedStaffCache = {}
+local HasOpenedVaultDoor = false
+local VaultSessionCompleted = false
+
+local totalMoneyGained = 0
+local totalTimeFarmed = 0
+local currentSessionMoney = 0
+local currentSessionTime = 0
+local serverStartMoney = 0
+local serverStartTime = tick()
+
+local IsBlackScreen = false
+local BlackGui, BlackWalletLabel, BlackMoneyLabel, BlackSubLabel, BlackStatusLabel, BlackExitBtn
+local NemoSwimConn = nil
+local NemoRainbowConn = nil
+local AutoFarmToggleElem, AutoRunToggleElem, BlackScreenToggleElem, AntiStompToggleElem, AutoUncuffToggleElem, AntiReportToggleElem, AntiReportActionDropdownElem, DetectStaffToggleElem, StaffActionDropdownElem
+
+local function CreateNemoClownfish(parent, fishName, yScale, bodyColor, finColor)
+    local fish = Instance.new("Frame")
+    fish.Name = fishName or "NemoClownfish"
+    fish.Size = UDim2.new(0, 68, 0, 38)
+    fish.AnchorPoint = Vector2.new(0.5, 0.5)
+    fish.Position = UDim2.new(0.5, 0, yScale or 0.78, 0)
+    fish.BackgroundTransparency = 1
+    fish.ZIndex = 12
+    fish.Parent = parent
+
+    local mainOrange = bodyColor or Color3.fromRGB(255, 112, 18)
+    local accentFin = finColor or Color3.fromRGB(255, 145, 55)
+
+    local topFin = Instance.new("Frame")
+    topFin.Name = "TopFin"
+    topFin.Size = UDim2.new(0, 16, 0, 9)
+    topFin.AnchorPoint = Vector2.new(0.5, 1)
+    topFin.Position = UDim2.new(0.52, 0, 0.24, 0)
+    topFin.BackgroundColor3 = accentFin
+    topFin.BorderSizePixel = 0
+    topFin.ZIndex = 11
+    topFin.Parent = fish
+    local topFinCorner = Instance.new("UICorner")
+    topFinCorner.CornerRadius = UDim.new(1, 0)
+    topFinCorner.Parent = topFin
+    local topFinStroke = Instance.new("UIStroke")
+    topFinStroke.Color = Color3.fromRGB(15, 15, 18)
+    topFinStroke.Thickness = 1.6
+    topFinStroke.Parent = topFin
+
+    local tail = Instance.new("Frame")
+    tail.Name = "Tail"
+    tail.Size = UDim2.new(0, 18, 0, 22)
+    tail.AnchorPoint = Vector2.new(0.5, 0.5)
+    tail.Position = UDim2.new(0, 8, 0.5, 0)
+    tail.BackgroundColor3 = mainOrange
+    tail.BorderSizePixel = 0
+    tail.ZIndex = 11
+    tail.Parent = fish
+    local tailCorner = Instance.new("UICorner")
+    tailCorner.CornerRadius = UDim.new(0.4, 0)
+    tailCorner.Parent = tail
+    local tailStroke = Instance.new("UIStroke")
+    tailStroke.Color = Color3.fromRGB(15, 15, 18)
+    tailStroke.Thickness = 2
+    tailStroke.Parent = tail
+
+    local body = Instance.new("Frame")
+    body.Name = "Body"
+    body.Size = UDim2.new(0, 44, 0, 28)
+    body.AnchorPoint = Vector2.new(0.5, 0.5)
+    body.Position = UDim2.new(0.56, 0, 0.5, 0)
+    body.BackgroundColor3 = mainOrange
+    body.BorderSizePixel = 0
+    body.ZIndex = 13
+    body.Parent = fish
+    local bodyCorner = Instance.new("UICorner")
+    bodyCorner.CornerRadius = UDim.new(1, 0)
+    bodyCorner.Parent = body
+    local bodyStroke = Instance.new("UIStroke")
+    bodyStroke.Color = Color3.fromRGB(15, 15, 18)
+    bodyStroke.Thickness = 2
+    bodyStroke.Parent = body
+
+    local stripe1 = Instance.new("Frame")
+    stripe1.Size = UDim2.new(0, 7, 0.92, 0)
+    stripe1.Position = UDim2.new(0.28, 0, 0.04, 0)
+    stripe1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    stripe1.BorderSizePixel = 0
+    stripe1.ZIndex = 14
+    stripe1.Parent = body
+    local s1Corner = Instance.new("UICorner")
+    s1Corner.CornerRadius = UDim.new(1, 0)
+    s1Corner.Parent = stripe1
+
+    local stripe2 = Instance.new("Frame")
+    stripe2.Size = UDim2.new(0, 6, 0.85, 0)
+    stripe2.Position = UDim2.new(0.56, 0, 0.075, 0)
+    stripe2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    stripe2.BorderSizePixel = 0
+    stripe2.ZIndex = 14
+    stripe2.Parent = body
+    local s2Corner = Instance.new("UICorner")
+    s2Corner.CornerRadius = UDim.new(1, 0)
+    s2Corner.Parent = stripe2
+
+    local fin = Instance.new("Frame")
+    fin.Name = "Fin"
+    fin.Size = UDim2.new(0, 11, 0, 8)
+    fin.AnchorPoint = Vector2.new(0.5, 0.5)
+    fin.Position = UDim2.new(0.45, 0, 0.62, 0)
+    fin.BackgroundColor3 = accentFin
+    fin.BorderSizePixel = 0
+    fin.ZIndex = 15
+    fin.Parent = body
+    local finCorner = Instance.new("UICorner")
+    finCorner.CornerRadius = UDim.new(1, 0)
+    finCorner.Parent = fin
+    local finStroke = Instance.new("UIStroke")
+    finStroke.Color = Color3.fromRGB(15, 15, 18)
+    finStroke.Thickness = 1.5
+    finStroke.Parent = fin
+
+    local eye = Instance.new("Frame")
+    eye.Name = "Eye"
+    eye.Size = UDim2.new(0, 7, 0, 7)
+    eye.Position = UDim2.new(0.75, 0, 0.28, 0)
+    eye.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+    eye.BorderSizePixel = 0
+    eye.ZIndex = 16
+    eye.Parent = body
+    local eyeCorner = Instance.new("UICorner")
+    eyeCorner.CornerRadius = UDim.new(1, 0)
+    eyeCorner.Parent = eye
+
+    local gleam = Instance.new("Frame")
+    gleam.Size = UDim2.new(0, 2.5, 0, 2.5)
+    gleam.Position = UDim2.new(0.45, 0, 0.15, 0)
+    gleam.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    gleam.BorderSizePixel = 0
+    gleam.ZIndex = 17
+    gleam.Parent = eye
+    local gleamCorner = Instance.new("UICorner")
+    gleamCorner.CornerRadius = UDim.new(1, 0)
+    gleamCorner.Parent = gleam
+
+    return fish, tail, body, fin, eye, topFin
+end
+
+local function StopRainbowEffect()
+    if NemoRainbowConn then
+        NemoRainbowConn:Disconnect()
+        NemoRainbowConn = nil
+    end
+end
+
+local function StartRainbowEffect(labelObj)
+    StopRainbowEffect()
+    if not labelObj then return end
+    local hueClock = 0
+    NemoRainbowConn = RS.RenderStepped:Connect(function(dt)
+        if not IsBlackScreen or MY_RUN_ID ~= getgenv().NEMO_RUN_ID or not labelObj or not labelObj.Parent then
+            StopRainbowEffect()
+            return
+        end
+        hueClock = hueClock + dt
+        local hue = (hueClock * 0.45) % 1
+        local blink = 0.72 + (0.28 * math.abs(math.sin(hueClock * 7.5)))
+        labelObj.TextColor3 = Color3.fromHSV(hue, 0.92, blink)
+    end)
+end
+
+local function StopNemoSwimLoop()
+    if NemoSwimConn then
+        NemoSwimConn:Disconnect()
+        NemoSwimConn = nil
+    end
+end
+
+local function UpdateSingleFishSwim(fishData, clockVal)
+    if not fishData or not fishData.fish or not fishData.fish.Parent then return end
+    local phase = clockVal + (fishData.phaseOffset or 0)
+    local baseY = fishData.baseY or 0.78
+    local dir = math.cos(phase * 0.75)
+    local xNorm = 0.5 + (math.sin(phase * 0.75) * 0.34)
+    local yNorm = baseY + (math.sin(phase * 2.2) * 0.022)
+    local pitch = math.sin(phase * 2.2) * 6
+    fishData.fish.Position = UDim2.new(xNorm, 0, yNorm, 0)
+    fishData.fish.Rotation = (dir >= 0 and -pitch or pitch)
+    if dir >= 0 then
+        fishData.tail.Position = UDim2.new(0, 8, 0.5, 0)
+        fishData.body.Position = UDim2.new(0.56, 0, 0.5, 0)
+        fishData.eye.Position = UDim2.new(0.75, 0, 0.28, 0)
+        fishData.fin.Position = UDim2.new(0.45, 0, 0.62, 0)
+        if fishData.topFin then fishData.topFin.Position = UDim2.new(0.50, 0, 0.24, 0) end
+    else
+        fishData.tail.Position = UDim2.new(1, -8, 0.5, 0)
+        fishData.body.Position = UDim2.new(0.44, 0, 0.5, 0)
+        fishData.eye.Position = UDim2.new(0.10, 0, 0.28, 0)
+        fishData.fin.Position = UDim2.new(0.55, 0, 0.62, 0)
+        if fishData.topFin then fishData.topFin.Position = UDim2.new(0.50, 0, 0.24, 0) end
+    end
+    if fishData.tail then fishData.tail.Rotation = math.sin(phase * 13) * 22 end
+    if fishData.fin then fishData.fin.Rotation = math.cos(phase * 11) * 25 end
+    if fishData.topFin then fishData.topFin.Rotation = math.sin(phase * 10) * 18 end
+end
+
+local function StartNemoSwimLoop(fishList)
+    StopNemoSwimLoop()
+    local swimClock = 0
+    NemoSwimConn = RS.RenderStepped:Connect(function(dt)
+        if not IsBlackScreen or MY_RUN_ID ~= getgenv().NEMO_RUN_ID then
+            StopNemoSwimLoop()
+            return
+        end
+        swimClock = swimClock + dt
+        local anyAlive = false
+        for _, fData in ipairs(fishList or {}) do
+            if fData.fish and fData.fish.Parent then
+                anyAlive = true
+                UpdateSingleFishSwim(fData, swimClock)
+            end
+        end
+        if not anyAlive then
+            StopNemoSwimLoop()
+        end
+    end)
+end
+
+local function GetCurrentMoneyStats()
+    local serverElapsed = tick() - serverStartTime
+    local currencyObj = LP:FindFirstChild("DataFolder") and LP.DataFolder:FindFirstChild("Currency")
+    local currentMoney = currencyObj and currencyObj.Value or serverStartMoney
+    local serverGained = currentMoney - serverStartMoney
+    local totalSessionMoney = currentSessionMoney + serverGained
+    local totalSessionTime = currentSessionTime + serverElapsed
+    local allTimeMoney = totalMoneyGained + serverGained
+    local allTimeTime = totalTimeFarmed + serverElapsed
+    return totalSessionMoney, serverGained, allTimeMoney, totalSessionTime, allTimeTime, currentMoney
+end
+
+local function GetFormattedStatus()
+    if NormalModeEnabled then return T("statusNormalMode") end
+    if AntiReportEnabled and AntiReport.IsPaused then
+        return "Anti Report StandStill (" .. tostring(AntiReport.StandStillDuration) .. "s)"
+    end
+    local base = T(CurrentStatusKey)
+    if CurrentStatusKey == "statusCollectingMoney" then
+        local sessionM = GetCurrentMoneyStats()
+        return base .. FormatComma(sessionM) .. ")"
+    end
+    if CurrentStatusExtra ~= "" then return base .. " " .. CurrentStatusExtra end
+    return base
+end
+
+local function RefreshBlackScreenTexts()
+    if not IsBlackScreen or MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    local sessionM, serverM, allM, _, _, walletMoney = GetCurrentMoneyStats()
+    pcall(function()
+        if BlackWalletLabel then BlackWalletLabel.Text = T("blackWalletPrefix") .. FormatComma(walletMoney) end
+        if BlackMoneyLabel then BlackMoneyLabel.Text = T("blackMoneyPrefix") .. FormatComma(sessionM) end
+        if BlackSubLabel then BlackSubLabel.Text = T("blackSubPrefix") .. FormatComma(serverM) .. T("blackSubMid") .. FormatComma(allM) end
+        if BlackStatusLabel then BlackStatusLabel.Text = T("blackStatusPrefix") .. GetFormattedStatus() end
+        if BlackExitBtn then BlackExitBtn.Text = T("exitBlackText") end
+    end)
+end
+
+local function SetStatus(statusKey, extra)
+    CurrentStatusKey = statusKey or "statusIdle"
+    CurrentStatusExtra = extra or ""
+    RefreshBlackScreenTexts()
+end
+
+local function SetBlackScreen(state)
+    if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    if state and NormalModeEnabled then
+        IsBlackScreen = false
+        StopNemoSwimLoop()
+        StopRainbowEffect()
+        pcall(function()
+            if BlackScreenToggleElem and BlackScreenToggleElem.SetValue then
+                IsSyncingUI = true
+                BlackScreenToggleElem:SetValue(false)
+                IsSyncingUI = false
+            end
+        end)
+        Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+        return
+    end
+    IsBlackScreen = state
+    pcall(function()
+        if BlackScreenToggleElem and BlackScreenToggleElem.SetValue then
+            IsSyncingUI = true
+            BlackScreenToggleElem:SetValue(state)
+            IsSyncingUI = false
+        end
+    end)
+    pcall(function()
+        if RS.Set3dRenderingEnabled then RS:Set3dRenderingEnabled(not state) end
+    end)
+    pcall(function()
+        local ParentGui = (gethui and gethui()) or game:GetService("CoreGui")
+        if state then
+            StopNemoSwimLoop()
+            StopRainbowEffect()
+            if ParentGui:FindFirstChild("NemoBlackScreenGui") then ParentGui.NemoBlackScreenGui:Destroy() end
+            local sg = Instance.new("ScreenGui")
+            sg.Name = "NemoBlackScreenGui"
+            sg.ResetOnSpawn = false
+            sg.IgnoreGuiInset = true
+            sg.DisplayOrder = 999999
+            sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+            sg.Parent = ParentGui
+            table.insert(getgenv().NEMO_ACTIVE_GUIS, sg)
+
+            local bg = Instance.new("Frame")
+            bg.Name = "BlackBG"
+            bg.Size = UDim2.new(1, 0, 1, 0)
+            bg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+            bg.BorderSizePixel = 0
+            bg.Parent = sg
+
+            local brandLbl = Instance.new("TextLabel")
+            brandLbl.Size = UDim2.new(1, -40, 0, 36)
+            brandLbl.Position = UDim2.new(0, 20, 0.18, 0)
+            brandLbl.BackgroundTransparency = 1
+            brandLbl.TextColor3 = Color3.fromRGB(255, 60, 60)
+            brandLbl.Font = Enum.Font.GothamBold
+            brandLbl.TextSize = 26
+            brandLbl.Text = "AFK"
+            brandLbl.Parent = bg
+            StartRainbowEffect(brandLbl)
+
+            local statusLbl = Instance.new("TextLabel")
+            statusLbl.Name = "StatusLbl"
+            statusLbl.Size = UDim2.new(1, -40, 0, 28)
+            statusLbl.Position = UDim2.new(0, 20, 0.26, 0)
+            statusLbl.BackgroundTransparency = 1
+            statusLbl.TextColor3 = Color3.fromRGB(0, 255, 165)
+            statusLbl.Font = Enum.Font.GothamBold
+            statusLbl.TextSize = 16
+            statusLbl.Text = T("blackStatusPrefix") .. GetFormattedStatus()
+            statusLbl.Parent = bg
+
+            local walletLbl = Instance.new("TextLabel")
+            walletLbl.Name = "WalletMoneyLbl"
+            walletLbl.Size = UDim2.new(1, -40, 0, 38)
+            walletLbl.Position = UDim2.new(0, 20, 0.34, 0)
+            walletLbl.BackgroundTransparency = 1
+            walletLbl.TextColor3 = Color3.fromRGB(255, 215, 0)
+            walletLbl.Font = Enum.Font.GothamBold
+            walletLbl.TextSize = 22
+            walletLbl.Text = T("blackWalletPrefix") .. "0"
+            walletLbl.Parent = bg
+
+            local moneyLbl = Instance.new("TextLabel")
+            moneyLbl.Name = "MoneyEarnedLbl"
+            moneyLbl.Size = UDim2.new(1, -40, 0, 34)
+            moneyLbl.Position = UDim2.new(0, 20, 0.42, 0)
+            moneyLbl.BackgroundTransparency = 1
+            moneyLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+            moneyLbl.Font = Enum.Font.GothamBold
+            moneyLbl.TextSize = 19
+            moneyLbl.Text = T("blackMoneyPrefix") .. "0"
+            moneyLbl.Parent = bg
+
+            local subLbl = Instance.new("TextLabel")
+            subLbl.Name = "SubStatsLbl"
+            subLbl.Size = UDim2.new(1, -40, 0, 26)
+            subLbl.Position = UDim2.new(0, 20, 0.49, 0)
+            subLbl.BackgroundTransparency = 1
+            subLbl.TextColor3 = Color3.fromRGB(165, 165, 180)
+            subLbl.Font = Enum.Font.Gotham
+            subLbl.TextSize = 14
+            subLbl.Text = T("blackSubPrefix") .. "0" .. T("blackSubMid") .. "0"
+            subLbl.Parent = bg
+
+            local exitBtn = Instance.new("TextButton")
+            exitBtn.Name = "ExitBlackBtn"
+            exitBtn.Size = UDim2.new(0, 160, 0, 42)
+            exitBtn.Position = UDim2.new(0.5, -80, 0.57, 0)
+            exitBtn.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+            exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            exitBtn.Font = Enum.Font.GothamBold
+            exitBtn.TextSize = 14
+            exitBtn.Text = T("exitBlackText")
+            exitBtn.Parent = bg
+            local btnCorner = Instance.new("UICorner")
+            btnCorner.CornerRadius = UDim.new(0, 8)
+            btnCorner.Parent = exitBtn
+            local btnStroke = Instance.new("UIStroke")
+            btnStroke.Color = Color3.fromRGB(0, 170, 255)
+            btnStroke.Thickness = 1.5
+            btnStroke.Parent = exitBtn
+
+            exitBtn.MouseButton1Click:Connect(function() SetBlackScreen(false) end)
+            local f1, t1, b1, fi1, e1, tf1 = CreateNemoClownfish(bg, "NemoClownfish1", 0.78, Color3.fromRGB(255, 112, 18), Color3.fromRGB(255, 145, 55))
+            local f2, t2, b2, fi2, e2, tf2 = CreateNemoClownfish(bg, "NemoClownfish2", 0.78, Color3.fromRGB(255, 86, 28), Color3.fromRGB(255, 185, 70))
+            StartNemoSwimLoop({
+                { fish = f1, tail = t1, body = b1, fin = fi1, eye = e1, topFin = tf1, baseY = 0.78, phaseOffset = 0 },
+                { fish = f2, tail = t2, body = b2, fin = fi2, eye = e2, topFin = tf2, baseY = 0.78, phaseOffset = math.pi }
+            })
+
+            BlackGui = sg
+            BlackStatusLabel = statusLbl
+            BlackWalletLabel = walletLbl
+            BlackMoneyLabel = moneyLbl
+            BlackSubLabel = subLbl
+            BlackExitBtn = exitBtn
+            RefreshBlackScreenTexts()
+        else
+            StopNemoSwimLoop()
+            StopRainbowEffect()
+            if BlackGui then
+                BlackGui:Destroy()
+                BlackGui, BlackStatusLabel, BlackWalletLabel, BlackMoneyLabel, BlackSubLabel, BlackExitBtn = nil, nil, nil, nil, nil, nil
+            end
+            for _, gui in ipairs(ParentGui:GetChildren()) do
+                if gui.Name == "NemoBlackScreenGui" then gui:Destroy() end
+            end
+        end
+    end)
+    Notify("AFK", state and T("blackScreenOn") or T("blackScreenOff"), 2.5)
+end
+
+task.spawn(function()
+    local ParentGui = (gethui and gethui()) or game:GetService("CoreGui")
+    for _, gui in ipairs(ParentGui:GetChildren()) do
+        if gui.Name == "NemoToggleUI" then gui:Destroy() end
+    end
+    local ToggleGui = Instance.new("ScreenGui")
+    ToggleGui.Name = "NemoToggleUI"
+    ToggleGui.ResetOnSpawn = false
+    ToggleGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    ToggleGui.Parent = ParentGui
+    table.insert(getgenv().NEMO_ACTIVE_GUIS, ToggleGui)
+
+    local ToggleBtn = Instance.new("TextButton")
+    ToggleBtn.Name = "ToggleBtn"
+    ToggleBtn.Size = UDim2.new(0, 46, 0, 46)
+    ToggleBtn.Position = UDim2.new(0, 14, 0.22, 0)
+    ToggleBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+    ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    ToggleBtn.Font = Enum.Font.GothamBold
+    ToggleBtn.TextSize = 12
+    ToggleBtn.Text = "NEMO"
+    ToggleBtn.AutoButtonColor = false
+    ToggleBtn.Parent = ToggleGui
+    local Corner = Instance.new("UICorner")
+    Corner.CornerRadius = UDim.new(1, 0)
+    Corner.Parent = ToggleBtn
+    local Stroke = Instance.new("UIStroke")
+    Stroke.Color = Color3.fromRGB(0, 170, 255)
+    Stroke.Thickness = 1.5
+    Stroke.Parent = ToggleBtn
+
+    local dragging, dragStart, startPos, moved = false, nil, nil, false
+    ToggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging, moved, dragStart, startPos = true, false, input.Position, ToggleBtn.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 6 then
+                moved = true
+                ToggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if dragging and not moved then pcall(function() Window:Minimize() end) end
+            dragging = false
+        end
+    end)
+end)
+
+local SessionGainedLabel = Tabs.Main:AddParagraph({ Title = "Session Gained", Content = "$0" })
+local MoneyPerMinLabel = Tabs.Main:AddParagraph({ Title = "Session Money/Min", Content = "$0" })
+local MoneyPerHourLabel = Tabs.Main:AddParagraph({ Title = "Session Money/Hour", Content = "$0" })
+local TotalGainedLabel = Tabs.Main:AddParagraph({ Title = "Total Gained (All Time)", Content = "$0" })
+local AvgMoneyPerHourLabel = Tabs.Main:AddParagraph({ Title = "Average Money/Hour", Content = "$0" })
+
+local function SaveStats()
+    pcall(function()
+        if not writefile then return end
+        writefile(STATS_FILENAME, HttpService:JSONEncode({
+            totalMoney = totalMoneyGained,
+            totalTime = totalTimeFarmed,
+            sessionMoney = currentSessionMoney,
+            sessionTime = currentSessionTime,
+            lastExec = tick()
+        }))
+    end)
+end
+
+local function LoadStats()
+    pcall(function()
+        if isfile and readfile and isfile(STATS_FILENAME) then
+            local data = HttpService:JSONDecode(readfile(STATS_FILENAME))
+            totalMoneyGained = data.totalMoney or 0
+            totalTimeFarmed = data.totalTime or 0
+            if (tick() - (data.lastExec or 0)) > 3600 then
+                currentSessionMoney, currentSessionTime = 0, 0
+            else
+                currentSessionMoney, currentSessionTime = data.sessionMoney or 0, data.sessionTime or 0
+            end
+        end
+    end)
+end
+
+local function ResetStats()
+    if NormalModeEnabled then
+        Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+        return
+    end
+    totalMoneyGained, totalTimeFarmed, currentSessionMoney, currentSessionTime = 0, 0, 0, 0
+    serverStartMoney = (LP:FindFirstChild("DataFolder") and LP.DataFolder:FindFirstChild("Currency")) and LP.DataFolder.Currency.Value or 0
+    serverStartTime = tick()
+    SessionGainedLabel:SetDesc("$0")
+    MoneyPerMinLabel:SetDesc("$0")
+    MoneyPerHourLabel:SetDesc("$0")
+    TotalGainedLabel:SetDesc("$0")
+    AvgMoneyPerHourLabel:SetDesc("$0")
+    SaveStats()
+    RefreshBlackScreenTexts()
+    Notify(T("resetStatsTitle"), T("resetStatsDone"), 3)
+end
+
+local function GetServerHistory()
+    local history = {}
+    pcall(function()
+        if isfile and readfile and isfile(HISTORY_FILENAME) then
+            local data = HttpService:JSONDecode(readfile(HISTORY_FILENAME))
+            for id, timestamp in pairs(data) do
+                if (tick() - timestamp) < 600 then history[id] = timestamp end
+            end
+        end
+    end)
+    return history
+end
+
+local function AddToHistory(jobId)
+    pcall(function()
+        if not writefile then return end
+        local history = GetServerHistory()
+        history[jobId] = tick()
+        writefile(HISTORY_FILENAME, HttpService:JSONEncode(history))
+    end)
+end
+
+local LastKickRecoveryAt = 0
+
+local function CanSafelyHopVault()
+    return HasOpenedVaultDoor and VaultSessionCompleted
+end
+
+local function ForceRejoinOrHop(preferHop, forceOverride)
+    if NormalModeEnabled then return end
+    if not forceOverride and AutoFarmEnabled and not CanSafelyHopVault() then
+        return
+    end
+    if IsHopping or (tick() - LastKickRecoveryAt) < 16 then return end
+    LastKickRecoveryAt = tick()
+    IsHopping = true
+    SetStatus("statusHopping")
+    QueueDeltaTeleport()
+
+    local serverElapsed = tick() - serverStartTime
+    local currencyVal = (LP:FindFirstChild("DataFolder") and LP.DataFolder:FindFirstChild("Currency")) and LP.DataFolder.Currency.Value or serverStartMoney
+    local serverGained = currencyVal - serverStartMoney
+    if serverGained > 0 then
+        totalMoneyGained = totalMoneyGained + serverGained
+        totalTimeFarmed = totalTimeFarmed + serverElapsed
+        currentSessionMoney = currentSessionMoney + serverGained
+        currentSessionTime = currentSessionTime + serverElapsed
+    end
+    SaveStats()
+    if game.JobId and game.JobId ~= "" then AddToHistory(game.JobId) end
+    Notify("Server Hop / Rejoin", "กำลังย้ายเซิร์ฟเวอร์...", 3)
+
+    task.wait(math.random(75, 125) / 100)
+
+    local function AttemptHop()
+        local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100"
+        local success, result = pcall(function() return game:HttpGet(url) end)
+        if success and result then
+            local ok, data = pcall(function() return HttpService:JSONDecode(result) end)
+            if ok and data and data.data then
+                local history = GetServerHistory()
+                local validServers = {}
+                for _, server in pairs(data.data) do
+                    if server.playing and server.maxPlayers and server.playing < server.maxPlayers and server.id ~= game.JobId and not history[server.id] then
+                        table.insert(validServers, server.id)
+                    end
+                end
+                if #validServers > 0 then
+                    pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, validServers[math.random(1, #validServers)], LP) end)
+                    return true
+                end
+            end
+        end
+        pcall(function() TS:Teleport(game.PlaceId, LP) end)
+        return false
+    end
+
+    local function AttemptRejoin()
+        pcall(function()
+            if game.JobId and game.JobId ~= "" then
+                TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP)
+            else
+                TS:Teleport(game.PlaceId, LP)
+            end
+        end)
+    end
+
+    if preferHop then AttemptHop() else AttemptRejoin() end
+    task.delay(15, function() IsHopping = false end)
+end
+
+local function ServerHop(forceOverride)
+    if NormalModeEnabled then
+        Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+        return
+    end
+    ForceRejoinOrHop(true, forceOverride == true)
+end
+
+local function IsActualKick267OrStop(text)
+    local raw = tostring(text or "")
+    local low = string.lower(raw)
+    if low:find("error code:%s*267") or low:match("%f[%d]267%f[%D]") ~= nil then
+        return true
+    end
+    if low:find("you have been kicked") or low:find("disconnected") or low:find("connection lost") then
+        return true
+    end
+    local trimmed = low:match("^%s*(.-)%s*$")
+    if trimmed == "stop." or trimmed == "stop!" then
+        return true
+    end
+    return false
+end
+
+pcall(function()
+    GuiService.ErrorMessageChanged:Connect(function(msg)
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled then return end
+        local codeStr = tostring(GuiService:GetErrorCode() or "")
+        if IsActualKick267OrStop(msg) or codeStr:match("%f[%d]267%f[%D]") ~= nil then
+            ForceRejoinOrHop(true, true)
+        end
+    end)
+end)
+
+task.spawn(function()
+    while task.wait(2.4) do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        if not NormalModeEnabled and not IsHopping then
+            pcall(function()
+                local containers = { game:GetService("CoreGui"), LP:FindFirstChild("PlayerGui") }
+                if gethui then
+                    local ok, h = pcall(gethui)
+                    if ok and h then table.insert(containers, h) end
+                end
+                local hit = false
+                for _, root in ipairs(containers) do
+                    if root then
+                        for _, d in ipairs(root:GetDescendants()) do
+                            if d:IsA("TextLabel") and d.Visible then
+                                local txt = tostring(d.Text or "")
+                                if IsActualKick267OrStop(txt) then
+                                    hit = true
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    if hit then break end
+                end
+                if hit then ForceRejoinOrHop(true, true) end
+            end)
+        end
+    end
+end)
+
+local function GetStaffRole(plr)
+    if not plr or plr == LP then return nil end
+    local role = nil
+    pcall(function()
+        local rank = plr:GetRankInGroup(game.CreatorId or 0)
+        if rank and rank >= 200 then role = "Owner / Admin (Rank " .. tostring(rank) .. ")"
+        elseif rank and rank >= 50 then role = "Staff / Moderator (Rank " .. tostring(rank) .. ")" end
+    end)
+    if not role then
+        pcall(function()
+            local attr = MaterialService and MaterialService:GetAttribute("StaffRole_" .. tostring(plr.UserId))
+                or plr:GetAttribute("StaffRole") or plr:GetAttribute("Role")
+            if type(attr) == "string" and attr ~= "" then
+                local low = string.lower(attr)
+                if low:find("staff") or low:find("mod") or low:find("admin") or low:find("dev") or low:find("owner") then
+                    role = attr
+                end
+            end
+        end)
+    end
+    if not role then
+        pcall(function()
+            local team = plr.Team
+            if team and type(team.Name) == "string" then
+                local low = string.lower(team.Name)
+                if low:find("staff") or low:find("mod") or low:find("admin") or low:find("dev") then role = team.Name end
+            end
+        end)
+    end
+    return role
+end
+
+local function HandleDetectedStaff(plr, role)
+    if not AntiStaffEnabled or NormalModeEnabled or MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    if not plr or plr == LP or DetectedStaffCache[plr.UserId] then return end
+    DetectedStaffCache[plr.UserId] = true
+    local msg = "[anti staff]\n > detected " .. tostring(plr.Name) .. " roled as " .. tostring(role or "Staff")
+    local act = AntiStaffAction or "Notify & Kick"
+    if act == "Notify" or act == "Notify & Kick" or act == "Notify & Hop" then Notify("Detect Staff", msg, 5) end
+    if act == "Kick" or act == "Notify & Kick" or act == "Hop" or act == "Notify & Hop" then ForceRejoinOrHop(true, true) end
+end
+
+local function ScanPlayersForStaff()
+    if not AntiStaffEnabled or NormalModeEnabled or MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    pcall(function()
+        if MaterialService then MaterialService:SetAttribute("AntiStaffLastScan", os.clock()) end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then
+                local role = GetStaffRole(plr)
+                if role then HandleDetectedStaff(plr, role) end
+            end
+        end
+    end)
+end
+
+Players.PlayerAdded:Connect(function(plr)
+    if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    task.wait(0.6)
+    local role = GetStaffRole(plr)
+    if role then HandleDetectedStaff(plr, role) end
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+    if plr then DetectedStaffCache[plr.UserId] = nil end
+end)
+
+task.spawn(function()
+    while task.wait(3) do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        if AntiStaffEnabled and not NormalModeEnabled then ScanPlayersForStaff() end
+    end
+end)
+
+-- // ANTI REPORT (บางครั้งอัตโนมัติ หรือกดเปิด/ปิดเอง) \\ --
+local prevLockingState = nil
+local prevCameraLockState = nil
+
+local function SetAntiReportState(state, fromOccasional)
+    if NormalModeEnabled and state then
+        AntiReportEnabled, AntiReport.WatcherEnabled, AntiReport.IsPaused = false, false, false
+        return
+    end
+    AntiReportEnabled = state and true or false
+    AntiReport.WatcherEnabled = AntiReportEnabled
+    if not AntiReportEnabled then AntiReport.IsPaused = false end
+    pcall(function()
+        if AntiReportToggleElem and AntiReportToggleElem.SetValue then
+            IsSyncingUI = true
+            AntiReportToggleElem:SetValue(AntiReportEnabled)
+            IsSyncingUI = false
+        end
+    end)
+    if not fromOccasional then SaveConfig() end
+    RefreshBlackScreenTexts()
+end
+
+task.spawn(function()
+    while true do
+        local sleepIdle = math.random(20, 34)
+        task.wait(sleepIdle)
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        if AntiReportOccasionalEnabled and not NormalModeEnabled and AutoFarmEnabled and not AntiReportEnabled then
+            SetAntiReportState(true, true)
+            local activeWindow = math.random(3, 5)
+            local t0 = tick()
+            while (tick() - t0) < activeWindow do
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or not AntiReportOccasionalEnabled or NormalModeEnabled or not AutoFarmEnabled then break end
+                task.wait(0.25)
+            end
+            if MY_RUN_ID == getgenv().NEMO_RUN_ID and AntiReportOccasionalEnabled then
+                SetAntiReportState(false, true)
+            end
+        end
+    end
+end)
+
+local function pauseCombatSystems(duration)
+    if NormalModeEnabled or not AntiReportEnabled or not AntiReport.WatcherEnabled then return end
+    duration = tonumber(duration) or AntiReport.StandStillDuration or 5
+    if AntiReport.IsPaused then return end
+    AntiReport.IsPaused = true
+    prevLockingState = IsLocking
+    prevCameraLockState = CameraLock
+    IsLocking = false
+    CameraLock = false
+    pcall(function()
+        LP.CameraMode = Enum.CameraMode.Classic
+        local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+    RefreshBlackScreenTexts()
+    Notify("Anti Report Action", string.format("พักระบบชั่วคราว %.0f วินาที (StandStill)", duration), 3.5)
+    task.delay(duration, function()
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+        AntiReport.IsPaused = false
+        if not NormalModeEnabled and AutoFarmEnabled then
+            if prevLockingState ~= nil then IsLocking = prevLockingState end
+            if prevCameraLockState ~= nil then CameraLock = prevCameraLockState end
+        end
+        RefreshBlackScreenTexts()
+        Notify("Anti Report Action", "กลับมาทำงานตามปกติ", 2.5)
+    end)
+end
+
+local function rejoinCurrentServer()
+    if NormalModeEnabled or not AntiReportEnabled or not AntiReport.WatcherEnabled or AntiReportTriggered then return end
+    AntiReportTriggered = true
+    Notify("Anti Report Action", "A report triggered a server rejoin.", 4)
+    ForceRejoinOrHop(false, true)
+end
+
+local function onReportTriggered()
+    if NormalModeEnabled or not AntiReportEnabled or not AntiReport.WatcherEnabled then return end
+    if AntiReport.Action == "Rejoin" then rejoinCurrentServer()
+    elseif AntiReport.Action == "StandStill" then pauseCombatSystems(AntiReport.StandStillDuration) end
+end
+
+local function SetupAntiReportListeners()
+    pcall(function()
+        local pg = LP:FindFirstChild("PlayerGui")
+        if pg then
+            pg.DescendantAdded:Connect(function(obj)
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AntiReportEnabled or not AntiReport.WatcherEnabled then return end
+                local n = string.lower(obj.Name)
+                if n:find("report") and not n:find("teleport") then onReportTriggered() end
+            end)
+        end
+    end)
+    pcall(function()
+        if RE and RE:IsA("RemoteEvent") then
+            RE.OnClientEvent:Connect(function(action, ...)
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AntiReportEnabled or not AntiReport.WatcherEnabled then return end
+                if type(action) == "string" and string.lower(action):find("report") then onReportTriggered() end
+            end)
+        end
+    end)
+    pcall(function()
+        if hookmetamethod and getnamecallmethod then
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                local method = getnamecallmethod()
+                if MY_RUN_ID == getgenv().NEMO_RUN_ID and not NormalModeEnabled and AntiReportEnabled and AntiReport.WatcherEnabled then
+                    if method == "FireServer" and self == RE then
+                        local args = { ... }
+                        if type(args[1]) == "string" and string.lower(args[1]):find("report") then task.spawn(onReportTriggered) end
+                    elseif method == "ReportAbuse" then
+                        task.spawn(onReportTriggered)
+                    end
+                end
+                return oldNamecall(self, ...)
+            end)
+        end
+    end)
+end
+SetupAntiReportListeners()
+
+-- // AUTO UNCUFF (ตรวจจับว่าโดนจับกุญแจมือ -> วาปไปซื้อ Key ราคา $141 -> กดเปิดปิด/ปลดล็อก) \\ --
+local function IsCharacterHandcuffed(Char)
+    if not Char or not Char.Parent then return false end
+    local cuffed = false
+    pcall(function()
+        local be = Char:FindFirstChild("BodyEffects")
+        if be then
+            for _, name in ipairs({ "Cuffed", "Handcuffed", "Cuff", "Arrested", "Jailbreak" }) do
+                local valObj = be:FindFirstChild(name)
+                if valObj and ((valObj:IsA("BoolValue") and valObj.Value == true) or (valObj:IsA("ObjectValue") and valObj.Value ~= nil)) then
+                    cuffed = true
+                end
+            end
+        end
+        for _, attrName in ipairs({ "Cuffed", "Handcuffed", "Arrested" }) do
+            if Char:GetAttribute(attrName) == true or LP:GetAttribute(attrName) == true then
+                cuffed = true
+            end
+        end
+        for _, child in ipairs(Char:GetChildren()) do
+            local low = string.lower(child.Name)
+            if low:find("cuff") or low:find("handcuff") then
+                cuffed = true
+            end
+        end
+        local pg = LP:FindFirstChild("PlayerGui")
+        if pg then
+            for _, d in ipairs(pg:GetDescendants()) do
+                if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Visible then
+                    local lowTxt = string.lower(tostring(d.Text or ""))
+                    if lowTxt:find("handcuff") or lowTxt:find("cuffed") or lowTxt:find("uncuff") or lowTxt:find("โดนจับ") or lowTxt:find("กุญแจมือ") then
+                        cuffed = true
+                    end
+                end
+            end
+        end
+    end)
+    return cuffed
+end
+
+local function ScoreUncuffKeyShopItem(item)
+    if not item then return -1 end
+    local nameLow = string.lower(tostring(item.Name or ""))
+    if nameLow:find("monkey") or nameLow:find("keyboard") then
+        return -1
+    end
+
+    local textBlob = nameLow
+    pcall(function()
+        for _, desc in ipairs(item:GetDescendants()) do
+            if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") then
+                textBlob = textBlob .. " " .. string.lower(tostring(desc.Text or desc.Name or ""))
+            elseif desc:IsA("StringValue") then
+                textBlob = textBlob .. " " .. string.lower(tostring(desc.Value or ""))
+            end
+        end
+        for _, attrVal in pairs(item:GetAttributes()) do
+            textBlob = textBlob .. " " .. string.lower(tostring(attrVal or ""))
+        end
+    end)
+
+    local has141 = textBlob:find("141", 1, true) ~= nil
+    local hasKey = textBlob:find("key", 1, true) ~= nil
+    local hasCuffOrUnlock = textBlob:find("cuff", 1, true) ~= nil
+        or textBlob:find("uncuff", 1, true) ~= nil
+        or textBlob:find("unlock", 1, true) ~= nil
+        or textBlob:find("ปลด", 1, true) ~= nil
+        or textBlob:find("กุญแจ", 1, true) ~= nil
+
+    local score = 0
+    if has141 and hasKey then score = score + 100 end
+    if has141 and hasCuffOrUnlock then score = score + 90 end
+    if hasKey and hasCuffOrUnlock then score = score + 80 end
+    if has141 then score = score + 50 end
+    if hasKey then score = score + 30 end
+    if hasCuffOrUnlock then score = score + 25 end
+    return score
+end
+
+local function FindKey141ShopItem()
+    local Ignored = WS:FindFirstChild("Ignored")
+    local Shop = Ignored and Ignored:FindFirstChild("Shop")
+    if not Shop then return nil end
+
+    local bestItem = nil
+    local bestScore = 0
+    for _, item in ipairs(Shop:GetChildren()) do
+        local score = ScoreUncuffKeyShopItem(item)
+        if score > bestScore then
+            bestScore = score
+            bestItem = item
+        end
+    end
+    return bestItem
+end
+
+local function TryUnlockHandcuffsAfterKey()
+    pcall(function()
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local bp = LP:FindFirstChild("Backpack")
+
+        local keyTool = nil
+        if char then
+            for _, t in ipairs(char:GetChildren()) do
+                if t:IsA("Tool") then
+                    local low = string.lower(t.Name)
+                    if low:find("key") or low:find("uncuff") or low:find("cuff") then
+                        keyTool = t
+                        break
+                    end
+                end
+            end
+        end
+        if not keyTool and bp then
+            for _, t in ipairs(bp:GetChildren()) do
+                if t:IsA("Tool") then
+                    local low = string.lower(t.Name)
+                    if low:find("key") or low:find("uncuff") or low:find("cuff") then
+                        keyTool = t
+                        break
+                    end
+                end
+            end
+        end
+
+        if keyTool and hum and char then
+            if keyTool.Parent ~= char then
+                pcall(function() hum:EquipTool(keyTool) end)
+                task.wait(0.22)
+            end
+            for _ = 1, 3 do
+                pcall(function() keyTool:Activate() end)
+                task.wait(0.18)
+            end
+        end
+
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            for _, obj in ipairs(WS:GetDescendants()) do
+                if obj:IsA("ProximityPrompt") and obj.Enabled then
+                    local actLow = string.lower(tostring(obj.ActionText or "") .. " " .. tostring(obj.ObjectText or ""))
+                    if actLow:find("uncuff") or actLow:find("key") or actLow:find("cuff") or actLow:find("unlock") or actLow:find("ปลด") then
+                        local part = obj.Parent and (obj.Parent:IsA("BasePart") and obj.Parent or obj.Parent:FindFirstChildWhichIsA("BasePart"))
+                        if part and (part.Position - hrp.Position).Magnitude < 25 then
+                            fireproximityprompt(obj)
+                        end
+                    end
+                end
+            end
+        end
+
+        local pg = LP:FindFirstChild("PlayerGui")
+        if pg then
+            for _, d in ipairs(pg:GetDescendants()) do
+                if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible then
+                    local low = string.lower(tostring(d.Name or "") .. " " .. tostring((d:IsA("TextButton") and d.Text) or ""))
+                    if low:find("uncuff") or low:find("unlock") or low:find("key") then
+                        pcall(function()
+                            if d:IsA("TextButton") and d.MouseButton1Click then
+                                for _, conn in ipairs(getconnections and getconnections(d.MouseButton1Click) or {}) do
+                                    if conn.Fire then conn:Fire() end
+                                end
+                            end
+                        end)
+                    end
+                end
+            end
+        end
+
+        pcall(function() FireMainEvent("Uncuff") end)
+        pcall(function() FireMainEvent("UnlockCuffs") end)
+        pcall(function() FireMainEvent("Key") end)
+    end)
+end
+
+local function TriggerAutoUncuff()
+    if AutoUncuffBusy or MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AutoUncuffEnabled then return end
+    local Char = LP.Character
+    if not Char or not Char.Parent or not IsCharacterHandcuffed(Char) then return end
+
+    AutoUncuffBusy = true
+    local prevLock = IsLocking
+    local prevLockPos = LockingPosition
+    local prevStatusKey = CurrentStatusKey
+    local prevStatusExtra = CurrentStatusExtra
+    IsLocking = false
+    SetStatus("statusUncuffing")
+    Notify("Auto Uncuff", "ตรวจพบว่าโดนจับกุญแจมือ กำลังวาปไปซื้อ Key ($141)...", 3)
+
+    task.spawn(function()
+        local tStart = tick()
+        local notifiedShopItem = false
+        while MY_RUN_ID == getgenv().NEMO_RUN_ID and AutoUncuffEnabled and not NormalModeEnabled and IsCharacterHandcuffed(LP.Character) and (tick() - tStart) < 12 do
+            local char = LP.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local shopItem = FindKey141ShopItem()
+
+            if shopItem and hrp then
+                if not notifiedShopItem then
+                    notifiedShopItem = true
+                    Notify("Auto Uncuff", "วาปไปซื้อ: " .. tostring(shopItem.Name), 2.5)
+                end
+                local part = shopItem:FindFirstChild("Head") or shopItem:FindFirstChild("Handle") or shopItem:FindFirstChildWhichIsA("BasePart")
+                local clickDet = shopItem:FindFirstChildWhichIsA("ClickDetector", true)
+                if part and clickDet then
+                    local buyUntil = tick() + 1.0
+                    repeat
+                        if not IsCharacterHandcuffed(LP.Character) then break end
+                        hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+                        if hrp and part and part.Parent then
+                            hrp.CFrame = part.CFrame * CFrame.new(0, 1.5, 0)
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                            hrp.AssemblyAngularVelocity = Vector3.zero
+                        end
+                        SafeFireClickDetector(clickDet)
+                        task.wait(0.14)
+                    until tick() >= buyUntil
+                end
+            elseif not notifiedShopItem then
+                notifiedShopItem = true
+                Notify("Auto Uncuff", "ไม่พบ Key ($141) ในร้าน ลองปลดล็อกโดยตรง...", 2.5)
+            end
+
+            TryUnlockHandcuffsAfterKey()
+            task.wait(0.28)
+        end
+
+        local stillCuffed = IsCharacterHandcuffed(LP.Character)
+        if not stillCuffed then
+            Notify("Auto Uncuff", "ปลดล็อกกุญแจมือสำเร็จ กลับไปฟาร์มต่อ", 2.5)
+        end
+
+        if prevLockPos then LockingPosition = prevLockPos end
+        IsLocking = prevLock
+        if LockingPosition and LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+            pcall(function() LP.Character.HumanoidRootPart.CFrame = LockingPosition end)
+        end
+        SetStatus(prevStatusKey, prevStatusExtra)
+        task.wait(0.35)
+        AutoUncuffBusy = false
+    end)
+end
+
+-- // RECOVERY WHEN KNOCKED OR DEAD -> RESPAWN, RELOAD & CONTINUE VAULT FARM \\ --
+local SelfKnockRecoverBusy = false
+local RunFarm
+
+local function ForceRespawnStuckChar(Char, reasonText)
+    if SelfKnockRecoverBusy or MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled then return end
+    if not Char or not Char.Parent then return end
+    SelfKnockRecoverBusy = true
+
+    task.spawn(function()
+        pcall(function()
+            local hum = Char:FindFirstChildOfClass("Humanoid")
+            local be = Char:FindFirstChild("BodyEffects")
+            if be then
+                local stomped = be:FindFirstChild("Stomped")
+                if stomped and stomped:IsA("BoolValue") then stomped.Value = false end
+            end
+            if hum and hum.Health > 0 then
+                hum:ChangeState(Enum.HumanoidStateType.Dead)
+                hum.Health = 0
+            end
+        end)
+        Notify("Respawn Recovery", reasonText or "เกิดใหม่และเตรียมกระสุนฟาร์ม Vault ต่อ...", 2.5)
+        task.wait(1.0)
+        SelfKnockRecoverBusy = false
+    end)
+end
+
+local function IsCharacterKnockedOrStomped(Char)
+    if not Char or not AntiStompEnabled or NormalModeEnabled then return false end
+    local knocked = false
+    pcall(function()
+        local be = Char:FindFirstChild("BodyEffects")
+        if be then
+            local ko = be:FindFirstChild("K.O")
+            local stomped = be:FindFirstChild("Stomped")
+            if ko and ko.Value == true then knocked = true end
+            if stomped and stomped:IsA("BoolValue") and stomped.Value == true then
+                knocked = true
+                stomped.Value = false
+            end
+        end
+        local hum = Char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 and hum.Health <= 3 then knocked = true end
+    end)
+    return knocked
+end
+
+local function TriggerAntiStomp(Char)
+    if AntiStompBusy or MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AntiStompEnabled then return end
+    if not Char or not Char.Parent then return end
+    AntiStompBusy = true
+
+    task.spawn(function()
+        pcall(function()
+            local hrp = Char:FindFirstChild("HumanoidRootPart")
+            local hum = Char:FindFirstChildOfClass("Humanoid")
+            local bodyEffects = Char:FindFirstChild("BodyEffects")
+            if bodyEffects then
+                local stomped = bodyEffects:FindFirstChild("Stomped")
+                if stomped and stomped:IsA("BoolValue") then stomped.Value = false end
+            end
+            if hrp then
+                local liftedCFrame = hrp.CFrame + Vector3.new(0, 22, 0)
+                local t0 = tick()
+                while MY_RUN_ID == getgenv().NEMO_RUN_ID and AntiStompEnabled and not NormalModeEnabled and Char.Parent and (tick() - t0) < 0.45 do
+                    hrp.CFrame = liftedCFrame
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    hrp.AssemblyAngularVelocity = Vector3.zero
+                    task.wait(0.05)
+                end
+            end
+            if hum and hum.Health > 0 then
+                hum:ChangeState(Enum.HumanoidStateType.Dead)
+                hum.Health = 0
+            end
+        end)
+        task.wait(0.4)
+        AntiStompBusy = false
+    end)
+end
+
+local function CharacterMonitor(Char)
+    if not Char or MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    local BodyEffects = Char:WaitForChild("BodyEffects", 10)
+    local Hum = Char:FindFirstChildOfClass("Humanoid") or Char:WaitForChild("Humanoid", 10)
+
+    if Hum then
+        Hum.HealthChanged:Connect(function(hp)
+            if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled then return end
+            if AntiStompEnabled and hp > 0 and hp <= 3 then TriggerAntiStomp(Char) end
+        end)
+        Hum.Died:Connect(function()
+            if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AutoFarmEnabled or VaultSessionCompleted then return end
+            task.delay(1.8, function()
+                if MY_RUN_ID == getgenv().NEMO_RUN_ID and not NormalModeEnabled and AutoFarmEnabled and not VaultSessionCompleted and RunFarm then
+                    RunFarm(true)
+                end
+            end)
+        end)
+    end
+
+    if BodyEffects then
+        local KO = BodyEffects:WaitForChild("K.O", 5)
+        local Grabbed = BodyEffects:WaitForChild("Grabbed", 5)
+        local Stomped = BodyEffects:FindFirstChild("Stomped")
+
+        for _, cuffObjName in ipairs({ "Cuffed", "Handcuffed", "Cuff", "Arrested" }) do
+            local cObj = BodyEffects:FindFirstChild(cuffObjName)
+            if cObj then
+                cObj:GetPropertyChangedSignal("Value"):Connect(function()
+                    if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AutoUncuffEnabled then return end
+                    if IsCharacterHandcuffed(Char) then TriggerAutoUncuff() end
+                end)
+            end
+        end
+
+        if KO then
+            KO:GetPropertyChangedSignal("Value"):Connect(function()
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled then return end
+                if KO.Value == true then
+                    if AntiStompEnabled then TriggerAntiStomp(Char) end
+                    if AutoFarmEnabled and not (AntiReportEnabled and AntiReport.IsPaused) then
+                        KOCount = KOCount + 1
+                        Notify("Anti-KO", "ถูกน็อก (" .. KOCount .. "/5) - รีเซ็ตเกิดใหม่ฟาร์ม Vault ต่อ", 2.5)
+                        if KOCount >= 5 and CanSafelyHopVault() then
+                            ServerHop(true)
+                            return
+                        end
+                    end
+                    task.delay(1.4, function()
+                        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AutoFarmEnabled or VaultSessionCompleted then return end
+                        if Char and Char.Parent and KO and KO.Value == true then
+                            ForceRespawnStuckChar(Char, "โดนระเบิด/น็อก กำลังเกิดใหม่และรีโหลดกระสุน...")
+                        end
+                    end)
+                end
+            end)
+        end
+
+        if Stomped and Stomped:IsA("BoolValue") then
+            Stomped:GetPropertyChangedSignal("Value"):Connect(function()
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AntiStompEnabled then return end
+                if Stomped.Value == true then TriggerAntiStomp(Char) end
+            end)
+        end
+
+        if Grabbed then
+            Grabbed:GetPropertyChangedSignal("Value"):Connect(function()
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AutoFarmEnabled or (AntiReportEnabled and AntiReport.IsPaused) then return end
+                if Grabbed.Value == true then
+                    ForceRespawnStuckChar(Char, "ถูกจับตัว กำลังเกิดใหม่ฟาร์ม Vault ต่อ...")
+                end
+            end)
+        end
+    end
+end
+
+LP.CharacterAdded:Connect(function(char)
+    task.spawn(CharacterMonitor, char)
+    if MY_RUN_ID == getgenv().NEMO_RUN_ID and not NormalModeEnabled and AutoFarmEnabled and not VaultSessionCompleted then
+        task.spawn(function()
+            char:WaitForChild("FULLY_LOADED_CHAR", 15)
+            task.wait(0.6)
+            if MY_RUN_ID == getgenv().NEMO_RUN_ID and not NormalModeEnabled and AutoFarmEnabled and not VaultSessionCompleted and RunFarm then
+                RunFarm(true)
+            end
+        end)
+    end
+end)
+if LP.Character then task.spawn(CharacterMonitor, LP.Character) end
+
+task.spawn(function()
+    while task.wait(0.35) do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        if AutoUncuffEnabled and not NormalModeEnabled and not AutoUncuffBusy then
+            if LP.Character and IsCharacterHandcuffed(LP.Character) then
+                TriggerAutoUncuff()
+            end
+        end
+    end
+end)
+
+task.spawn(function()
+    local stuckSince = nil
+    while task.wait(0.75) do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        if not NormalModeEnabled and AutoFarmEnabled and not VaultSessionCompleted and not AutoUncuffBusy and not (AntiReportEnabled and AntiReport.IsPaused) then
+            local char = LP.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local be = char and char:FindFirstChild("BodyEffects")
+            local koVal = be and be:FindFirstChild("K.O") and be["K.O"].Value == true
+            local ragdoll = hum and (hum.PlatformStand or hum:GetState() == Enum.HumanoidStateType.Ragdoll or hum:GetState() == Enum.HumanoidStateType.FallingDown)
+            if char and hum and hum.Health > 0 and (koVal or ragdoll) then
+                if not stuckSince then stuckSince = tick()
+                elseif (tick() - stuckSince) >= 1.5 then
+                    stuckSince = nil
+                    ForceRespawnStuckChar(char, "ลุกไม่ทันหลังโดนระเบิด กำลังเกิดใหม่...")
+                end
+            else
+                stuckSince = nil
+            end
+        else
+            stuckSince = nil
+        end
+    end
+end)
+
+-- // 1. SMOOTH GRENADE ALIGN TO VAULT DOOR \\ --
+if WS:FindFirstChild("Ignored") then
+    WS.Ignored.ChildAdded:Connect(function(v)
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then return end
+        if v.Name == "Handle" or v.Name == "Grenade" then
+            task.spawn(function()
+                local mapFolder = WS:FindFirstChild("MAP")
+                local door = mapFolder and mapFolder:FindFirstChild("Map") and mapFolder.Map:FindFirstChild("Vault") and mapFolder.Map.Vault:FindFirstChild("VaultDoor")
+                local doorPart = door and (door:IsA("BasePart") and door or door:FindFirstChildWhichIsA("BasePart"))
+                local steps = 0
+                while MY_RUN_ID == getgenv().NEMO_RUN_ID and not NormalModeEnabled and AutoFarmEnabled and not AutoUncuffBusy and not (AntiReportEnabled and AntiReport.IsPaused) and v and v.Parent and door and door.Parent and doorPart and doorPart.Parent and steps < 18 do
+                    steps = steps + 1
+                    pcall(function()
+                        v.CanCollide = false
+                        v.AssemblyLinearVelocity = Vector3.zero
+                        v.AssemblyAngularVelocity = Vector3.zero
+                        v.CFrame = v.CFrame:Lerp(doorPart.CFrame, 0.45)
+                    end)
+                    task.wait(0.06)
+                end
+            end)
+        end
+    end)
+end
+
+-- // 2. PLAYER LOCKING \\ --
+local LastLockSyncAt = 0
+RS.Heartbeat:Connect(function()
+    if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled then return end
+    local Char = LP.Character
+    local HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+
+    if AntiStompEnabled and Char and HRP and IsCharacterKnockedOrStomped(Char) then
+        TriggerAntiStomp(Char)
+        return
+    end
+
+    if AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) or not AutoFarmEnabled then return end
+    if IsLocking and LockingPosition and HRP and (tick() - LastLockSyncAt) >= 0.16 then
+        LastLockSyncAt = tick()
+        if (HRP.Position - LockingPosition.Position).Magnitude > 0.65 then
+            HRP.CFrame = LockingPosition
+        end
+        HRP.AssemblyLinearVelocity = Vector3.zero
+        HRP.AssemblyAngularVelocity = Vector3.zero
+    end
+
+    if CameraLock then
+        local mapFolder = WS:FindFirstChild("MAP")
+        local door = mapFolder and mapFolder:FindFirstChild("Map") and mapFolder.Map:FindFirstChild("Vault") and mapFolder.Map.Vault:FindFirstChild("VaultDoor")
+        if door and workspace.CurrentCamera then
+            local targetPos = door:IsA("BasePart") and door.Position or (door:FindFirstChildWhichIsA("BasePart") and door:FindFirstChildWhichIsA("BasePart").Position)
+            if targetPos then workspace.CurrentCamera.CFrame = CFrame.lookAt(workspace.CurrentCamera.CFrame.Position, targetPos) end
+        end
+    end
+end)
+
+-- // 3. GLOBAL AUTO PICKUP \\ --
+task.spawn(function()
+    while task.wait(0.36) do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        if not NormalModeEnabled and AutoFarmEnabled and not AutoUncuffBusy and not (AntiReportEnabled and AntiReport.IsPaused) then
+            pcall(function()
+                local Char = LP.Character
+                local HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+                local Ignored = WS:FindFirstChild("Ignored")
+                if HRP and Ignored and Ignored:FindFirstChild("Drop") then
+                    for _, v in ipairs(Ignored.Drop:GetChildren()) do
+                        if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then break end
+                        if v.Name == "MoneyDrop" and v:FindFirstChild("ClickDetector") then
+                            local dPos = v:IsA("BasePart") and v.Position or (v.PrimaryPart and v.PrimaryPart.Position)
+                            if dPos and (dPos - HRP.Position).Magnitude < 32 then
+                                SafeFireClickDetector(v.ClickDetector)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- // 4. WEAPON, RELOAD, GRENADE & VAULT FUNCTIONS (คงการยิงไว้เหมือนเดิม) \\ --
+local function GetTotalAmmo()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local mainGui = pg and pg:FindFirstChild("MainScreenGui")
+    local ammoFrame = mainGui and mainGui:FindFirstChild("AmmoFrame")
+    if ammoFrame and ammoFrame:FindFirstChild("AmmoText") then
+        return tonumber(string.match(ammoFrame.AmmoText.Text, "%d+")) or 0
+    end
+    return 0
+end
+
+local function FindDrumShotgunTool()
+    local char = LP.Character
+    if char then
+        for _, item in ipairs(char:GetChildren()) do
+            if item:IsA("Tool") and (item.Name == "[Drum-Shotgun]" or string.find(string.lower(item.Name), "drum%-shotgun") or string.find(string.lower(item.Name), "drum")) then
+                return item
+            end
+        end
+    end
+    local bp = LP:FindFirstChild("Backpack")
+    if bp then
+        for _, item in ipairs(bp:GetChildren()) do
+            if item:IsA("Tool") and (item.Name == "[Drum-Shotgun]" or string.find(string.lower(item.Name), "drum%-shotgun") or string.find(string.lower(item.Name), "drum")) then
+                return item
+            end
+        end
+    end
+    return nil
+end
+
+local function ForceEquipDrumShotgun()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not char or not hum then return nil end
+    local gun = FindDrumShotgunTool()
+    if not gun then return nil end
+    if gun.Parent ~= char then
+        pcall(function() hum:EquipTool(gun) end)
+        local t0 = tick()
+        while gun.Parent ~= char and (tick() - t0) < 0.6 do
+            if gun.Parent ~= char then pcall(function() gun.Parent = char end) end
+            task.wait(0.05)
+        end
+    end
+    return gun
+end
+
+local function EnsureDrumShotgunAndReload()
+    if NormalModeEnabled or not AutoFarmEnabled then return nil end
+    while AutoUncuffBusy and not NormalModeEnabled and AutoFarmEnabled do task.wait(0.2) end
+    local gun = FindDrumShotgunTool()
+    if not gun then
+        SetStatus("statusBuyingGun")
+        Buy("[Drum-Shotgun] - $1238", 1.1)
+        local t = tick()
+        repeat task.wait(0.1) until FindDrumShotgunTool() or tick() - t > 2.5 or NormalModeEnabled or not AutoFarmEnabled
+        gun = FindDrumShotgunTool()
+    end
+    if not gun then return nil end
+
+    if GetTotalAmmo() < 25 then
+        SetStatus("statusBuyingAmmo")
+        Buy("18 [Drum-Shotgun Ammo] - $73", 1.1)
+    end
+
+    gun = ForceEquipDrumShotgun()
+    if gun then
+        FireMainEvent("Reload", gun)
+        task.wait(0.25)
+        ForceEquipDrumShotgun()
+    end
+    return gun
+end
+
+local function FindShopItemByPattern(shopFolder, exactName, matchKeywords)
+    if not shopFolder then return nil end
+    if exactName and shopFolder:FindFirstChild(exactName) then return shopFolder:FindFirstChild(exactName) end
+    for _, item in ipairs(shopFolder:GetChildren()) do
+        local low = string.lower(item.Name)
+        local matched = true
+        for _, kw in ipairs(matchKeywords or {}) do
+            if not string.find(low, string.lower(kw), 1, true) then
+                matched = false
+                break
+            end
+        end
+        if matched then return item end
+    end
+    return nil
+end
+
+function Buy(name, duration)
+    if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then return end
+    local Char = LP.Character
+    local HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+    local Hum = Char and Char:FindFirstChildOfClass("Humanoid")
+    if not HRP or not Hum then return end
+
+    local wasLocking = IsLocking
+    IsLocking = false
+    pcall(function() Hum:UnequipTools() end)
+    task.wait(0.18)
+
+    local Ignored = WS:FindFirstChild("Ignored")
+    local Shop = Ignored and Ignored:FindFirstChild("Shop")
+    local s = nil
+    if name == "[Drum-Shotgun] - $1238" then
+        s = FindShopItemByPattern(Shop, name, { "drum", "shotgun" })
+    elseif name == "18 [Drum-Shotgun Ammo] - $73" then
+        s = FindShopItemByPattern(Shop, name, { "drum", "ammo" })
+    elseif name == "[Grenade] - $788" then
+        s = FindShopItemByPattern(Shop, name, { "grenade" })
+    else
+        s = Shop and Shop:FindFirstChild(name)
+    end
+
+    if s then
+        local p = s:FindFirstChild("Head") or s:FindFirstChild("Handle") or s:FindFirstChildWhichIsA("BasePart")
+        local c = s:FindFirstChildWhichIsA("ClickDetector", true)
+        if p and c then
+            local oldCFrame = LockingPosition
+            local t = tick()
+            repeat
+                if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then break end
+                Char = LP.Character
+                HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+                if HRP and p and p.Parent then
+                    HRP.CFrame = p.CFrame * CFrame.new(0, 1.5, 0)
+                    HRP.AssemblyLinearVelocity = Vector3.zero
+                end
+                SafeFireClickDetector(c)
+                if name == "[Drum-Shotgun] - $1238" and FindDrumShotgunTool() then break end
+                task.wait(0.14)
+            until tick() - t > (duration or 0.95)
+            if oldCFrame then LockingPosition = oldCFrame end
+            Char = LP.Character
+            HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+            if HRP and LockingPosition then HRP.CFrame = LockingPosition end
+        end
+    end
+
+    IsLocking = wasLocking
+end
+
+local function ShootVaultWithDrumShotgun(vault)
+    if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then return false end
+    local Gun = ForceEquipDrumShotgun()
+    if not Gun then
+        Gun = EnsureDrumShotgunAndReload()
+        if not Gun then return false end
+    end
+
+    local Handle = Gun:FindFirstChild("Handle") or Gun:FindFirstChildWhichIsA("BasePart")
+    local TargetPart = vault and (vault:FindFirstChild("Head") or vault:FindFirstChild("Part") or vault:FindFirstChild("HumanoidRootPart") or vault:FindFirstChildWhichIsA("BasePart", true))
+    if not Handle or not TargetPart then return false end
+
+    local MagAmmo = Gun:FindFirstChild("Ammo")
+    if MagAmmo and tonumber(MagAmmo.Value) and MagAmmo.Value <= 0 then
+        FireMainEvent("Reload", Gun)
+        local tReload = tick()
+        while not NormalModeEnabled and AutoFarmEnabled and MagAmmo and tonumber(MagAmmo.Value) and MagAmmo.Value <= 0 and (tick() - tReload) < 0.9 do
+            task.wait(0.08)
+        end
+    end
+
+    ForceEquipDrumShotgun()
+    local MuzzlePos = (Handle.CFrame * CFrame.new(-0.1, 0.5, -2.5)).Position
+    local TimeNow = workspace:GetServerTimeNow()
+    for _ = 1, 2 do
+        local v17 = math.random() > 0.5 and math.random() * 0.04 or -math.random() * 0.04
+        local v18 = math.random() > 0.5 and math.random() * 0.08 or -math.random() * 0.08
+        local v19 = math.random() > 0.5 and math.random() * 0.04 or -math.random() * 0.04
+        local EndPos = TargetPart.Position + Vector3.new(v17, v18, v19)
+        FireMainEvent("ShootGun", Handle, MuzzlePos, EndPos, TargetPart, Vector3.new(0, 1, 0), TimeNow)
+        task.wait(0.055)
+    end
+    pcall(function() Gun:Activate() end)
+
+    if MagAmmo and tonumber(MagAmmo.Value) and MagAmmo.Value <= 0 then
+        FireMainEvent("Reload", Gun)
+    end
+    return true
+end
+
+local function GetVaultFolderAndDoor()
+    local mapFolder = WS:FindFirstChild("MAP")
+    local vaultFolder = mapFolder and mapFolder:FindFirstChild("Map") and mapFolder.Map:FindFirstChild("Vault")
+    local door = vaultFolder and vaultFolder:FindFirstChild("VaultDoor")
+    return vaultFolder, door
+end
+
+local function GetDoorThrowCFrame(door)
+    if not door then return LockingPosition end
+    local part = door:IsA("BasePart") and door or door:FindFirstChildWhichIsA("BasePart")
+    if not part then return LockingPosition end
+    local standPos = part.Position + Vector3.new(0, 3.0, 0) + (part.CFrame.LookVector * 8.5)
+    return CFrame.lookAt(standPos, part.Position)
+end
+
+local function ThrowGrenadePair()
+    if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then return end
+    local Char = LP.Character
+    local HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+    local Hum = Char and Char:FindFirstChildOfClass("Humanoid")
+    if not Char or not HRP or not Hum then return end
+
+    for _, item in ipairs(LP.Backpack:GetChildren()) do
+        if string.find(string.lower(item.Name), "grenade") then item:Destroy() end
+    end
+    for _, item in ipairs(Char:GetChildren()) do
+        if item:IsA("Tool") and string.find(string.lower(item.Name), "grenade") then item:Destroy() end
+    end
+
+    Buy("[Grenade] - $788", 0.95)
+    if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then return end
+    task.wait(0.28)
+
+    Char = LP.Character
+    HRP = Char and Char:FindFirstChild("HumanoidRootPart")
+    Hum = Char and Char:FindFirstChildOfClass("Humanoid")
+    if not Char or not HRP or not Hum then return end
+
+    local _, door = GetVaultFolderAndDoor()
+    if door then
+        LockingPosition = GetDoorThrowCFrame(door)
+        IsLocking = true
+        HRP.CFrame = LockingPosition
+    end
+
+    for _ = 1, 2 do
+        if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then break end
+        _, door = GetVaultFolderAndDoor()
+        if not door then
+            HasOpenedVaultDoor = true
+            break
+        end
+
+        local grenade = Char:FindFirstChild("[Grenade]") or LP.Backpack:FindFirstChild("[Grenade]")
+        if not grenade then
+            for _, t in ipairs(LP.Backpack:GetChildren()) do
+                if t:IsA("Tool") and string.find(string.lower(t.Name), "grenade") then grenade = t break end
+            end
+        end
+        if grenade then
+            if door then
+                LockingPosition = GetDoorThrowCFrame(door)
+                IsLocking = true
+                HRP.CFrame = LockingPosition
+            end
+            if grenade.Parent ~= Char then
+                Hum:EquipTool(grenade)
+                task.wait(0.35)
+            end
+            if grenade.Parent == Char and not NormalModeEnabled and AutoFarmEnabled and not AutoUncuffBusy and not (AntiReportEnabled and AntiReport.IsPaused) then
+                if door then
+                    local throwCF = GetDoorThrowCFrame(door)
+                    HRP.CFrame = throwCF
+                    if workspace.CurrentCamera then
+                        local dPos = door:IsA("BasePart") and door.Position or (door:FindFirstChildWhichIsA("BasePart") and door:FindFirstChildWhichIsA("BasePart").Position)
+                        if dPos then
+                            workspace.CurrentCamera.CFrame = CFrame.lookAt(throwCF.Position + Vector3.new(0, 2.2, 0), dPos)
+                        end
+                    end
+                end
+                pcall(function() grenade:Activate() end)
+                task.wait(0.35)
+                pcall(function() grenade:Activate() end)
+                task.wait(0.85)
+            else
+                break
+            end
+        else
+            break
+        end
+    end
+    pcall(function() Hum:UnequipTools() end)
+end
+
+local function OpenVaultDoorIfClosed()
+    if NormalModeEnabled or not AutoFarmEnabled then return false end
+    local vaultFolder, door = GetVaultFolderAndDoor()
+    if not door then
+        HasOpenedVaultDoor = true
+        return true
+    end
+
+    SetStatus("statusOpeningDoor")
+    Notify("Vault Door", "กำลังปาระเบิดเปิดประตู Vault...", 2.5)
+    local prevCameraMode = LP.CameraMode
+    local prevLock = IsLocking
+    LP.CameraMode = Enum.CameraMode.LockFirstPerson
+    CameraLock = true
+    IsLocking = true
+
+    while not NormalModeEnabled and AutoFarmEnabled do
+        vaultFolder, door = GetVaultFolderAndDoor()
+        if not door then
+            HasOpenedVaultDoor = true
+            break
+        end
+        if AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then
+            task.wait(0.25)
+        else
+            SetStatus("statusOpeningDoor")
+            ThrowGrenadePair()
+            local waitStart = tick()
+            repeat
+                task.wait(0.28)
+                vaultFolder, door = GetVaultFolderAndDoor()
+            until not door or tick() - waitStart > 4.5 or NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused)
+        end
+    end
+
+    CameraLock = false
+    IsLocking = prevLock
+    pcall(function() LP.CameraMode = prevCameraMode end)
+
+    _, door = GetVaultFolderAndDoor()
+    if door == nil then
+        HasOpenedVaultDoor = true
+        return true
+    end
+    return false
+end
+
+-- // 5. FARM LOGIC (ยิงทุกตู้เปิดแล้วเก็บเงินให้หมดทุกตู้ก่อนค่อยย้ายเซิร์ฟ) \\ --
+local function CollectMoneyAtPosition(anchorCFrame, radiusLimit, maxSeconds)
+    if NormalModeEnabled or not AutoFarmEnabled then return end
+    local scanRadius = radiusLimit or 55
+    local timeoutSec = maxSeconds or 18
+    local prevLock = IsLocking
+    LockingPosition = anchorCFrame
+    IsLocking = true
+    SetStatus("statusCollectingMoney")
+
+    local emptyPasses = 0
+    local startCollect = tick()
+    while not NormalModeEnabled and AutoFarmEnabled do
+        if AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then
+            task.wait(0.25)
+        else
+            local foundMoney = false
+            local Ignored = WS:FindFirstChild("Ignored")
+            local DropFolder = Ignored and Ignored:FindFirstChild("Drop")
+            if DropFolder then
+                for _, drop in ipairs(DropFolder:GetChildren()) do
+                    if NormalModeEnabled or not AutoFarmEnabled or AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then break end
+                    if drop.Name == "MoneyDrop" and drop:FindFirstChild("ClickDetector") then
+                        local dropPos = drop:IsA("BasePart") and drop.Position or (drop.PrimaryPart and drop.PrimaryPart.Position)
+                        if dropPos and (dropPos - anchorCFrame.Position).Magnitude < scanRadius then
+                            foundMoney = true
+                            LockingPosition = CFrame.new(dropPos + Vector3.new(0, 2.2, 0))
+                            local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+                            if hrp then hrp.CFrame = LockingPosition end
+                            SafeFireClickDetector(drop.ClickDetector)
+                        end
+                    end
+                end
+            end
+
+            RefreshBlackScreenTexts()
+            if foundMoney then
+                emptyPasses = 0
+                task.wait(0.2)
+            else
+                emptyPasses = emptyPasses + 1
+                LockingPosition = anchorCFrame
+                if emptyPasses >= 7 then break end
+                task.wait(0.22)
+            end
+        end
+        if tick() - startCollect > timeoutSec then break end
+    end
+
+    IsLocking = prevLock
+end
+
+local function CollectAllVaultCabinetsMoney(vaultAnchors)
+    if NormalModeEnabled or not AutoFarmEnabled then return end
+    SetStatus("statusCollectingMoney")
+
+    for sweep = 1, 4 do
+        if NormalModeEnabled or not AutoFarmEnabled then break end
+        local anyMoneyInSweep = false
+
+        for _, anchorCF in ipairs(vaultAnchors or {}) do
+            if NormalModeEnabled or not AutoFarmEnabled then break end
+            local Ignored = WS:FindFirstChild("Ignored")
+            local DropFolder = Ignored and Ignored:FindFirstChild("Drop")
+            local hasDropNearCabinet = false
+            if DropFolder then
+                for _, drop in ipairs(DropFolder:GetChildren()) do
+                    if drop.Name == "MoneyDrop" and drop:FindFirstChild("ClickDetector") then
+                        local dropPos = drop:IsA("BasePart") and drop.Position or (drop.PrimaryPart and drop.PrimaryPart.Position)
+                        if dropPos and (dropPos - anchorCF.Position).Magnitude < 52 then
+                            hasDropNearCabinet = true
+                            anyMoneyInSweep = true
+                            break
+                        end
+                    end
+                end
+            end
+            if hasDropNearCabinet or sweep == 1 then
+                CollectMoneyAtPosition(anchorCF, 52, 16)
+            end
+        end
+
+        local Ignored = WS:FindFirstChild("Ignored")
+        local DropFolder = Ignored and Ignored:FindFirstChild("Drop")
+        if DropFolder then
+            for _, drop in ipairs(DropFolder:GetChildren()) do
+                if NormalModeEnabled or not AutoFarmEnabled then break end
+                while (AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused)) and not NormalModeEnabled and AutoFarmEnabled do
+                    task.wait(0.25)
+                end
+                if drop and drop.Parent == DropFolder and drop.Name == "MoneyDrop" and drop:FindFirstChild("ClickDetector") then
+                    local dropPos = drop:IsA("BasePart") and drop.Position or (drop.PrimaryPart and drop.PrimaryPart.Position)
+                    if dropPos then
+                        anyMoneyInSweep = true
+                        CollectMoneyAtPosition(CFrame.new(dropPos + Vector3.new(0, 2.2, 0)), 35, 10)
+                    end
+                end
+            end
+        end
+
+        if not anyMoneyInSweep then break end
+        task.wait(0.25)
+    end
+end
+
+local function CollectDroppedMoneyBeforeShooting(nearPos)
+    if NormalModeEnabled or not AutoFarmEnabled then return end
+    local Ignored = WS:FindFirstChild("Ignored")
+    local DropFolder = Ignored and Ignored:FindFirstChild("Drop")
+    if not DropFolder then return end
+
+    local hasDropNearby = false
+    for _, drop in ipairs(DropFolder:GetChildren()) do
+        if drop.Name == "MoneyDrop" and drop:FindFirstChild("ClickDetector") then
+            local dropPos = drop:IsA("BasePart") and drop.Position or (drop.PrimaryPart and drop.PrimaryPart.Position)
+            if dropPos and (not nearPos or (dropPos - nearPos).Magnitude < 55) then
+                hasDropNearby = true
+                break
+            end
+        end
+    end
+
+    if hasDropNearby then
+        local anchor = nearPos and CFrame.new(nearPos + Vector3.new(0, 3, 0)) or LockingPosition
+        CollectMoneyAtPosition(anchor, 55, 12)
+    end
+end
+
+local function GetVaultTargets()
+    local vaults = {}
+    local cashiers = WS:FindFirstChild("Cashiers")
+    if cashiers then
+        for _, v in ipairs(cashiers:GetChildren()) do
+            if string.find(string.upper(v.Name), "VAULT") then
+                table.insert(vaults, v)
+            end
+        end
+    end
+    if #vaults == 0 then
+        local vaultFolder = GetVaultFolderAndDoor()
+        if vaultFolder then
+            for _, obj in ipairs(vaultFolder:GetDescendants()) do
+                if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
+                    table.insert(vaults, obj)
+                end
+            end
+        end
+    end
+    return vaults
+end
+
+local function GetVaultTargetPart(vault)
+    if not vault then return nil end
+    return vault:FindFirstChild("Head")
+        or vault:FindFirstChild("Part")
+        or vault:FindFirstChild("HumanoidRootPart")
+        or vault:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function IsVaultOpenedOrBroken(vault)
+    if not vault or not vault.Parent then return true end
+    local hum = vault:FindFirstChild("Humanoid") or vault:FindFirstChildOfClass("Humanoid")
+    if hum then
+        if hum.Health <= 0 then
+            return true
+        end
+        return false
+    end
+
+    local openFlag = vault:FindFirstChild("Open") or vault:FindFirstChild("Opened") or vault:FindFirstChild("Broken")
+    if openFlag and openFlag:IsA("BoolValue") and openFlag.Value == true then
+        return true
+    end
+    if vault:GetAttribute("Open") == true or vault:GetAttribute("Opened") == true or vault:GetAttribute("Broken") == true then
+        return true
+    end
+
+    local head = GetVaultTargetPart(vault)
+    if head and head:IsA("BasePart") then
+        if head.Transparency >= 0.85 or not head.CanCollide then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function ShootVaultUntilOpened(vault, statusLabel, maxSeconds)
+    if NormalModeEnabled or not AutoFarmEnabled then return false end
+    if IsVaultOpenedOrBroken(vault) then return true end
+
+    local head = GetVaultTargetPart(vault)
+    if not head then return true end
+
+    local hum = vault:FindFirstChild("Humanoid") or vault:FindFirstChildOfClass("Humanoid")
+    local farmCFrame = head.CFrame * CFrame.new(0, 0, 4.5) * CFrame.Angles(0, math.pi, 0)
+    LockingPosition = farmCFrame
+    IsLocking = true
+    if statusLabel then SetStatus("statusFarming", statusLabel) end
+    ForceEquipDrumShotgun()
+
+    local startHp = hum and hum.Health or 100
+    local lastHpChangeAt = tick()
+    local tStart = tick()
+    local timeout = maxSeconds or 14
+
+    while not NormalModeEnabled and AutoFarmEnabled and not IsVaultOpenedOrBroken(vault) and (tick() - tStart) < timeout do
+        if AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused) then
+            task.wait(0.25)
+        else
+            local _, doorNow = GetVaultFolderAndDoor()
+            if doorNow then
+                if not OpenVaultDoorIfClosed() then break end
+                LockingPosition = farmCFrame
+                IsLocking = true
+                ForceEquipDrumShotgun()
+                if statusLabel then SetStatus("statusFarming", statusLabel) end
+            end
+
+            if not FindDrumShotgunTool() then
+                if not EnsureDrumShotgunAndReload() then break end
+                LockingPosition = farmCFrame
+                IsLocking = true
+            end
+
+            ShootVaultWithDrumShotgun(vault)
+
+            if hum then
+                if hum.Health < startHp then
+                    startHp = hum.Health
+                    lastHpChangeAt = tick()
+                elseif (tick() - lastHpChangeAt) > 6.5 then
+                    if (tick() - lastHpChangeAt) > 9.5 then break end
+                end
+            end
+            task.wait(0.32)
+        end
+    end
+
+    local gAfter = ForceEquipDrumShotgun()
+    if gAfter then FireMainEvent("Reload", gAfter) end
+    task.wait(0.25)
+    return IsVaultOpenedOrBroken(vault)
+end
+
+local function HasAnyMoneyDropInVaultArea(vaultAnchors)
+    local Ignored = WS:FindFirstChild("Ignored")
+    local DropFolder = Ignored and Ignored:FindFirstChild("Drop")
+    if not DropFolder then return false end
+
+    for _, drop in ipairs(DropFolder:GetChildren()) do
+        if drop.Name == "MoneyDrop" and drop:FindFirstChild("ClickDetector") then
+            local dropPos = drop:IsA("BasePart") and drop.Position or (drop.PrimaryPart and drop.PrimaryPart.Position)
+            if dropPos then
+                if not vaultAnchors or #vaultAnchors == 0 then
+                    return true
+                end
+                for _, anchorCF in ipairs(vaultAnchors) do
+                    if (dropPos - anchorCF.Position).Magnitude < 65 then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function VerifyAllVaultsOpenedAndCollected(vaultAnchors)
+    for verifyPass = 1, 3 do
+        if NormalModeEnabled or not AutoFarmEnabled then return false end
+        local allOpened = true
+        local currentVaults = GetVaultTargets()
+
+        for idx, v in ipairs(currentVaults) do
+            if NormalModeEnabled or not AutoFarmEnabled then return false end
+            if not IsVaultOpenedOrBroken(v) then
+                allOpened = false
+                if not OpenVaultDoorIfClosed() then return false end
+                if not EnsureDrumShotgunAndReload() then return false end
+                ShootVaultUntilOpened(v, "(ตรวจตู้ " .. idx .. "/" .. #currentVaults .. ")", 14)
+                local head = GetVaultTargetPart(v)
+                if head then
+                    CollectMoneyAtPosition(head.CFrame * CFrame.new(0, 0, 4.5) * CFrame.Angles(0, math.pi, 0), 50, 16)
+                end
+            end
+        end
+
+        CollectAllVaultCabinetsMoney(vaultAnchors)
+        if NormalModeEnabled or not AutoFarmEnabled then return false end
+
+        local stillHasMoney = HasAnyMoneyDropInVaultArea(vaultAnchors)
+        if allOpened and not stillHasMoney then
+            return true
+        end
+        task.wait(0.35)
+    end
+
+    local finalVaults = GetVaultTargets()
+    for _, v in ipairs(finalVaults) do
+        if not IsVaultOpenedOrBroken(v) then
+            return false
+        end
+    end
+    return not HasAnyMoneyDropInVaultArea(vaultAnchors)
+end
+
+local function FarmVaults()
+    if NormalModeEnabled or not AutoFarmEnabled then return end
+    VaultSessionCompleted = false
+
+    if not OpenVaultDoorIfClosed() then return end
+    HasOpenedVaultDoor = true
+    while (AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused)) and not NormalModeEnabled and AutoFarmEnabled do
+        task.wait(0.25)
+    end
+
+    local Gun = EnsureDrumShotgunAndReload()
+    if not Gun then return end
+
+    local allVaults = GetVaultTargets()
+    local targetCount = #allVaults
+    if targetCount == 0 then
+        CollectAllVaultCabinetsMoney({})
+        if NormalModeEnabled or not AutoFarmEnabled then return end
+        if HasAnyMoneyDropInVaultArea({}) then
+            CollectAllVaultCabinetsMoney({})
+        end
+        if NormalModeEnabled or not AutoFarmEnabled then return end
+        HasOpenedVaultDoor = true
+        VaultSessionCompleted = true
+        ServerHop(true)
+        return
+    end
+
+    local vaultAnchors = {}
+    for _, v in ipairs(allVaults) do
+        local h = GetVaultTargetPart(v)
+        if h then
+            table.insert(vaultAnchors, h.CFrame * CFrame.new(0, 0, 4.5) * CFrame.Angles(0, math.pi, 0))
+        end
+    end
+
+    if vaultAnchors[1] then CollectDroppedMoneyBeforeShooting(vaultAnchors[1].Position) end
+    Notify("Vault Farm", "กำลังยิงให้เปิดครบทุก " .. targetCount .. " ตู้ และเก็บเงินให้หมดก่อนย้ายเซิร์ฟ", 3)
+
+    for idx = 1, targetCount do
+        if NormalModeEnabled or not AutoFarmEnabled then break end
+        while (AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused)) and not NormalModeEnabled and AutoFarmEnabled do
+            task.wait(0.25)
+        end
+
+        local currentVault = allVaults[idx]
+        local head = GetVaultTargetPart(currentVault)
+
+        if head then
+            CollectDroppedMoneyBeforeShooting(head.Position)
+            if NormalModeEnabled or not AutoFarmEnabled then break end
+
+            local farmCFrame = head.CFrame * CFrame.new(0, 0, 4.5) * CFrame.Angles(0, math.pi, 0)
+            if not IsVaultOpenedOrBroken(currentVault) then
+                ShootVaultUntilOpened(currentVault, "(" .. idx .. "/" .. targetCount .. ")", 14)
+            end
+
+            if NormalModeEnabled or not AutoFarmEnabled then break end
+            CollectMoneyAtPosition(farmCFrame, 50, 16)
+        end
+    end
+
+    local verifiedDone = VerifyAllVaultsOpenedAndCollected(vaultAnchors)
+    if NormalModeEnabled or not AutoFarmEnabled then return end
+    if not verifiedDone then
+        CollectAllVaultCabinetsMoney(vaultAnchors)
+        if NormalModeEnabled or not AutoFarmEnabled then return end
+        verifiedDone = VerifyAllVaultsOpenedAndCollected(vaultAnchors)
+        if NormalModeEnabled or not AutoFarmEnabled then return end
+    end
+
+    if not verifiedDone then
+        return
+    end
+
+    HasOpenedVaultDoor = true
+    VaultSessionCompleted = true
+    LockingPosition = IdlePosition
+    IsLocking = true
+    SetStatus("statusHopping")
+    Notify("Vault Farm", "ยิงเปิดและเก็บเงินในตู้ Vault ครบทุก " .. targetCount .. " ตู้แล้ว กำลังย้ายเซิร์ฟ", 3)
+    ServerHop(true)
+end
+
+-- // MAIN RUNNER \\ --
+RunFarm = function(forceStart)
+    if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then return end
+    if NormalModeEnabled then
+        SetStatus("statusNormalMode")
+        return
+    end
+    if not AutoFarmEnabled and not forceStart then return end
+
+    SetStatus("statusLoadingChar")
+    local loadStart = tick()
+    while not LP.Character or not LP.Character:FindFirstChild("FULLY_LOADED_CHAR") do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or (not AutoFarmEnabled and not forceStart) then return end
+        if tick() - loadStart > 35 then return end
+        task.wait(0.4)
+    end
+
+    if serverStartMoney == 0 then
+        local df = LP:FindFirstChild("DataFolder")
+        local curr = df and df:FindFirstChild("Currency")
+        if curr then serverStartMoney = curr.Value end
+    end
+    RefreshBlackScreenTexts()
+
+    IsLocking = true
+    LockingPosition = IdlePosition
+
+    while (AutoUncuffBusy or (AntiReportEnabled and AntiReport.IsPaused)) and not NormalModeEnabled and (AutoFarmEnabled or forceStart) do
+        task.wait(0.25)
+    end
+
+    local Gun = EnsureDrumShotgunAndReload()
+    if NormalModeEnabled or (not AutoFarmEnabled and not forceStart) then return end
+    if Gun then
+        local vaultFolder, door = GetVaultFolderAndDoor()
+        if door and not NormalModeEnabled and AutoFarmEnabled then
+            OpenVaultDoorIfClosed()
+            _, door = GetVaultFolderAndDoor()
+        end
+        if NormalModeEnabled or not AutoFarmEnabled then return end
+        if vaultFolder and not door then
+            HasOpenedVaultDoor = true
+            FarmVaults()
+        end
+    end
+end
+
+-- // UI UPDATER LOOP \\ --
+task.spawn(function()
+    while task.wait(1.0) do
+        if MY_RUN_ID ~= getgenv().NEMO_RUN_ID then break end
+        pcall(function()
+            local totalSessionMoney, _, allTimeMoney, totalSessionTime, allTimeF = GetCurrentMoneyStats()
+            if totalSessionTime > 0 then
+                local mPM = (totalSessionMoney / totalSessionTime) * 60
+                local mPH = mPM * 60
+                SessionGainedLabel:SetDesc("$" .. FormatComma(totalSessionMoney))
+                MoneyPerMinLabel:SetDesc("$" .. FormatComma(mPM))
+                MoneyPerHourLabel:SetDesc("$" .. FormatComma(mPH))
+            end
+            TotalGainedLabel:SetDesc("$" .. FormatComma(allTimeMoney))
+            if allTimeF > 0 then
+                local avgPH = (allTimeMoney / allTimeF) * 3600
+                AvgMoneyPerHourLabel:SetDesc("$" .. FormatComma(avgPH))
+            end
+            RefreshBlackScreenTexts()
+            SaveStats()
+        end)
+    end
+end)
+
+local KaiTanStarting = false
+
+local function ActivateKaiTanMode(showNotify)
+    if NormalModeEnabled then return end
+    KaiTanModeEnabled = true
+    NormalModeEnabled = false
+    AutoFarmEnabled = true
+    HasOpenedVaultDoor = false
+    VaultSessionCompleted = false
+    AntiStompEnabled = false
+    AntiReportOccasionalEnabled = true
+    SetAntiReportState(false, true)
+    AntiStaffEnabled = true
+    IsLocking = true
+
+    IsSyncingUI = true
+    pcall(function()
+        if AutoFarmToggleElem and AutoFarmToggleElem.SetValue then AutoFarmToggleElem:SetValue(true) end
+        if AntiStompToggleElem and AntiStompToggleElem.SetValue then AntiStompToggleElem:SetValue(false) end
+        if AntiReportToggleElem and AntiReportToggleElem.SetValue then AntiReportToggleElem:SetValue(false) end
+        if DetectStaffToggleElem and DetectStaffToggleElem.SetValue then DetectStaffToggleElem:SetValue(true) end
+    end)
+    IsSyncingUI = false
+
+    if not IsBlackScreen then SetBlackScreen(true) end
+    SaveConfig()
+    QueueDeltaTeleport()
+    if showNotify then Notify("ไก่ตันเงิน", T("kaiTanOpenAllFarmDone"), 3) end
+
+    if not KaiTanStarting then
+        KaiTanStarting = true
+        task.spawn(function()
+            task.wait(1)
+            local waitCharStart = tick()
+            while (not LP.Character or not LP.Character:FindFirstChild("FULLY_LOADED_CHAR")) and tick() - waitCharStart < 30 do
+                if MY_RUN_ID ~= getgenv().NEMO_RUN_ID or NormalModeEnabled or not KaiTanModeEnabled then
+                    KaiTanStarting = false
+                    return
+                end
+                task.wait(0.5)
+            end
+            KaiTanStarting = false
+            if MY_RUN_ID == getgenv().NEMO_RUN_ID and not NormalModeEnabled and KaiTanModeEnabled then
+                AutoFarmEnabled = true
+                IsLocking = true
+                RunFarm(true)
+            end
+        end)
+    end
+end
+
+local function ApplyNormalMode(state)
+    NormalModeEnabled = state and true or false
+    if NormalModeEnabled then
+        KaiTanModeEnabled, AutoFarmEnabled, AutoRunScriptEnabled, AntiStompEnabled, AutoUncuffEnabled = false, false, false, false, false
+        AntiReportOccasionalEnabled = false
+        SetAntiReportState(false, false)
+        AntiStaffEnabled, IsLocking, CameraLock = false, false, false
+        SetStatus("statusNormalMode")
+        pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
+        if IsBlackScreen then SetBlackScreen(false) end
+        IsSyncingUI = true
+        pcall(function()
+            if AutoFarmToggleElem and AutoFarmToggleElem.SetValue then AutoFarmToggleElem:SetValue(false) end
+            if AutoRunToggleElem and AutoRunToggleElem.SetValue then AutoRunToggleElem:SetValue(false) end
+            if BlackScreenToggleElem and BlackScreenToggleElem.SetValue then BlackScreenToggleElem:SetValue(false) end
+            if AntiStompToggleElem and AntiStompToggleElem.SetValue then AntiStompToggleElem:SetValue(false) end
+            if AutoUncuffToggleElem and AutoUncuffToggleElem.SetValue then AutoUncuffToggleElem:SetValue(false) end
+            if AntiReportToggleElem and AntiReportToggleElem.SetValue then AntiReportToggleElem:SetValue(false) end
+            if DetectStaffToggleElem and DetectStaffToggleElem.SetValue then DetectStaffToggleElem:SetValue(false) end
+        end)
+        IsSyncingUI = false
+        SaveConfig()
+        Notify(T("normalModeTitle"), T("normalModeOn"), 2.5)
+    else
+        KaiTanModeEnabled = true
+        AntiStompEnabled = false
+        AntiReportOccasionalEnabled = true
+        SetAntiReportState(false, true)
+        AntiStaffEnabled = true
+        SetStatus("statusIdle")
+        SaveConfig()
+        Notify(T("normalModeTitle"), T("normalModeOff"), 2.5)
+        ActivateKaiTanMode(true)
+    end
+end
+
+AutoFarmToggleElem = Tabs.Main:AddToggle("AutoFarmToggle", {
+    Title = T("autoFarmTitle"),
+    Description = T("autoFarmDesc"),
+    Default = false,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        if state and NormalModeEnabled then
+            AutoFarmEnabled = false
+            pcall(function()
+                if AutoFarmToggleElem and AutoFarmToggleElem.SetValue then
+                    IsSyncingUI = true
+                    AutoFarmToggleElem:SetValue(false)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        if not state and KaiTanModeEnabled and not NormalModeEnabled then
+            AutoFarmEnabled, IsLocking = true, true
+            pcall(function()
+                if AutoFarmToggleElem and AutoFarmToggleElem.SetValue then
+                    IsSyncingUI = true
+                    AutoFarmToggleElem:SetValue(true)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify("ไก่ตันเงิน", T("kaiTanOpenAllFarmDone"), 2.5)
+            return
+        end
+        AutoFarmEnabled = state
+        if not state then
+            IsLocking, CameraLock = false, false
+            SetStatus("statusIdle")
+            pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
+            SaveConfig()
+            Notify(T("autoFarmTitle"), T("autoFarmOff"), 2.5)
+        else
+            HasOpenedVaultDoor = false
+            VaultSessionCompleted = false
+            IsLocking = true
+            if not IsBlackScreen then SetBlackScreen(true) end
+            Notify(T("autoFarmTitle"), T("autoFarmOn"), 2.5)
+            if not KaiTanStarting then task.spawn(function() RunFarm(false) end) end
+        end
+    end
+})
+
+AntiReportToggleElem = Tabs.Main:AddToggle("AntiReportToggle", {
+    Title = T("antiReportTitle"),
+    Description = T("antiReportDesc"),
+    Default = false,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        if state and NormalModeEnabled then
+            AntiReportOccasionalEnabled = false
+            SetAntiReportState(false, false)
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        AntiReportOccasionalEnabled = not state
+        SetAntiReportState(state and true or false, false)
+        Notify(T("antiReportTitle"), AntiReportEnabled and T("antiReportOn") or T("antiReportOff"), 2.5)
+    end
+})
+
+AntiReportActionDropdownElem = Tabs.Main:AddDropdown("AntiReportActionDropdown", {
+    Title = T("antiReportActionTitle"),
+    Description = T("antiReportActionDesc"),
+    Values = { "StandStill", "Rejoin" },
+    Multi = false,
+    Default = AntiReport.Action or "StandStill",
+    Callback = function(value)
+        local chosen = type(value) == "table" and next(value) or tostring(value)
+        if chosen == "StandStill" or chosen == "Rejoin" then
+            AntiReport.Action = chosen
+            SaveConfig()
+            Notify(T("antiReportActionTitle"), "Action: " .. AntiReport.Action, 2.5)
+        end
+    end
+})
+
+DetectStaffToggleElem = Tabs.Main:AddToggle("DetectStaffToggle", {
+    Title = T("detectStaffTitle"),
+    Description = T("detectStaffDesc"),
+    Default = true,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        if NormalModeEnabled then
+            AntiStaffEnabled = false
+            pcall(function()
+                if DetectStaffToggleElem and DetectStaffToggleElem.SetValue then
+                    IsSyncingUI = true
+                    DetectStaffToggleElem:SetValue(false)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        AntiStaffEnabled = true
+        SaveConfig()
+        ScanPlayersForStaff()
+        if not state then
+            pcall(function()
+                if DetectStaffToggleElem and DetectStaffToggleElem.SetValue then
+                    IsSyncingUI = true
+                    DetectStaffToggleElem:SetValue(true)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify(T("detectStaffTitle"), T("detectStaffLocked"), 2.5)
+        end
+    end
+})
+
+StaffActionDropdownElem = Tabs.Main:AddDropdown("StaffActionDropdown", {
+    Title = T("staffActionTitle"),
+    Description = T("staffActionDesc"),
+    Values = { "Notify", "Kick", "Notify & Kick" },
+    Multi = false,
+    Default = AntiStaffAction or "Notify & Kick",
+    Callback = function(value)
+        local chosen = type(value) == "table" and next(value) or tostring(value)
+        if chosen == "Notify" or chosen == "Kick" or chosen == "Notify & Kick" then
+            AntiStaffAction = chosen
+            SaveConfig()
+            Notify(T("staffActionTitle"), "Action: " .. AntiStaffAction, 2.5)
+        end
+    end
+})
+
+local StartFarmBtnElem = Tabs.Main:AddButton({
+    Title = T("startFarmTitle"),
+    Description = T("startFarmDesc"),
+    Callback = function()
+        if NormalModeEnabled then
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        HasOpenedVaultDoor = false
+        VaultSessionCompleted = false
+        AutoFarmEnabled, IsLocking = true, true
+        pcall(function()
+            IsSyncingUI = true
+            AutoFarmToggleElem:SetValue(true)
+            IsSyncingUI = false
+        end)
+        if not IsBlackScreen then SetBlackScreen(true) end
+        task.spawn(function() RunFarm(true) end)
+    end
+})
+
+local ForceHopBtnElem = Tabs.Main:AddButton({
+    Title = T("forceHopTitle"),
+    Description = T("forceHopDesc"),
+    Callback = function() ServerHop(true) end
+})
+
+local ResetStatsBtnElem = Tabs.Main:AddButton({
+    Title = T("resetStatsTitle"),
+    Description = T("resetStatsDesc"),
+    Callback = ResetStats
+})
+
+AutoRunToggleElem = Tabs.AutoRum:AddToggle("AutoRunScriptToggle", {
+    Title = T("autoRunTitle"),
+    Description = T("autoRunDesc"),
+    Default = AutoRunScriptEnabled,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        if state and NormalModeEnabled then
+            AutoRunScriptEnabled = false
+            pcall(function()
+                if AutoRunToggleElem and AutoRunToggleElem.SetValue then
+                    IsSyncingUI = true
+                    AutoRunToggleElem:SetValue(false)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        AutoRunScriptEnabled = state
+        SaveConfig()
+        QueueDeltaTeleport()
+        Notify("auto rum", state and T("autoRunOn") or T("autoRunOff"), 2.5)
+    end
+})
+
+local CustomInputElem = Tabs.AutoRum:AddInput("CustomScriptInput", {
+    Title = T("customInputTitle"),
+    Default = CustomScriptSource,
+    Placeholder = T("customInputPlaceholder"),
+    Numeric = false,
+    Finished = false,
+    Callback = function(value)
+        CustomScriptSource = value
+        SaveConfig()
+    end
+})
+
+local RunNowBtnElem = Tabs.AutoRum:AddButton({
+    Title = T("runNowTitle"),
+    Description = T("runNowDesc"),
+    Callback = function()
+        if NormalModeEnabled then
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        SaveConfig()
+        local ok = ExecuteCustomScript(CustomScriptSource)
+        Notify("auto rum", ok and T("runNowOk") or T("runNowErr"), 3)
+    end
+})
+
+BlackScreenToggleElem = Tabs.AutoRum:AddToggle("BlackScreenToggle", {
+    Title = T("blackScreenTitle"),
+    Description = T("blackScreenDesc"),
+    Default = false,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        SetBlackScreen(state)
+    end
+})
+
+AntiStompToggleElem = Tabs.Aimbot:AddToggle("AntiStompToggle", {
+    Title = T("antiStompTitle"),
+    Description = T("antiStompDesc"),
+    Default = false,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        if state and NormalModeEnabled then
+            AntiStompEnabled = false
+            pcall(function()
+                if AntiStompToggleElem and AntiStompToggleElem.SetValue then
+                    IsSyncingUI = true
+                    AntiStompToggleElem:SetValue(false)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        AntiStompEnabled = state and true or false
+        SaveConfig()
+        Notify("aimbot", AntiStompEnabled and T("antiStompOn") or T("antiStompOff"), 2.5)
+        if AntiStompEnabled and LP.Character and IsCharacterKnockedOrStomped(LP.Character) then
+            TriggerAntiStomp(LP.Character)
+        end
+    end
+})
+
+AutoUncuffToggleElem = Tabs.ESP:AddToggle("AutoUncuffToggle", {
+    Title = T("autoUncuffTitle"),
+    Description = T("autoUncuffDesc"),
+    Default = AutoUncuffEnabled,
+    Callback = function(state)
+        if IsSyncingUI then return end
+        if state and NormalModeEnabled then
+            AutoUncuffEnabled = false
+            pcall(function()
+                if AutoUncuffToggleElem and AutoUncuffToggleElem.SetValue then
+                    IsSyncingUI = true
+                    AutoUncuffToggleElem:SetValue(false)
+                    IsSyncingUI = false
+                end
+            end)
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        AutoUncuffEnabled = state and true or false
+        SaveConfig()
+        Notify("esp", AutoUncuffEnabled and T("autoUncuffOn") or T("autoUncuffOff"), 2.5)
+        if AutoUncuffEnabled and LP.Character and IsCharacterHandcuffed(LP.Character) then
+            TriggerAutoUncuff()
+        end
+    end
+})
+
+local LangToggleElem, LangDropdownElem
+
+local function SafeSetText(obj, titleStr, descStr)
+    if not obj then return end
+    pcall(function() if titleStr and obj.SetTitle then obj:SetTitle(titleStr) end end)
+    pcall(function() if descStr and obj.SetDesc then obj:SetDesc(descStr) end end)
+    pcall(function() if titleStr and obj.Title ~= nil then obj.Title = titleStr end end)
+    pcall(function() if descStr and obj.Desc ~= nil then obj.Desc = descStr end end)
+end
+
+local NormalModeToggleElem = Tabs.KaiTan:AddToggle("NormalModeToggle", {
+    Title = T("normalModeTitle"),
+    Description = T("normalModeDesc"),
+    Default = NormalModeEnabled,
+    Callback = function(state) ApplyNormalMode(state) end
+})
+
+local OpenAllFarmBtnElem = Tabs.KaiTan:AddButton({
+    Title = T("kaiTanOpenAllFarmTitle"),
+    Description = T("kaiTanOpenAllFarmDesc"),
+    Callback = function()
+        if NormalModeEnabled then
+            Notify(T("normalModeTitle"), T("normalModeBlocked"), 2.5)
+            return
+        end
+        ActivateKaiTanMode(true)
+    end
+})
+
+local function ApplyLanguageSafe()
+    pcall(function() if Window and Window.SetSubTitle then Window:SetSubTitle(T("subTitle")) end end)
+    SafeSetText(SessionGainedLabel, T("sessionGained"), nil)
+    SafeSetText(MoneyPerMinLabel, T("moneyPerMin"), nil)
+    SafeSetText(MoneyPerHourLabel, T("moneyPerHour"), nil)
+    SafeSetText(TotalGainedLabel, T("totalGained"), nil)
+    SafeSetText(AvgMoneyPerHourLabel, T("avgMoneyPerHour"), nil)
+    SafeSetText(AutoFarmToggleElem, T("autoFarmTitle"), T("autoFarmDesc"))
+    SafeSetText(AntiReportToggleElem, T("antiReportTitle"), T("antiReportDesc"))
+    SafeSetText(AntiReportActionDropdownElem, T("antiReportActionTitle"), T("antiReportActionDesc"))
+    SafeSetText(DetectStaffToggleElem, T("detectStaffTitle"), T("detectStaffDesc"))
+    SafeSetText(StaffActionDropdownElem, T("staffActionTitle"), T("staffActionDesc"))
+    SafeSetText(StartFarmBtnElem, T("startFarmTitle"), T("startFarmDesc"))
+    SafeSetText(ForceHopBtnElem, T("forceHopTitle"), T("forceHopDesc"))
+    SafeSetText(ResetStatsBtnElem, T("resetStatsTitle"), T("resetStatsDesc"))
+    SafeSetText(AutoRunToggleElem, T("autoRunTitle"), T("autoRunDesc"))
+    SafeSetText(CustomInputElem, T("customInputTitle"), nil)
+    SafeSetText(RunNowBtnElem, T("runNowTitle"), T("runNowDesc"))
+    SafeSetText(BlackScreenToggleElem, T("blackScreenTitle"), T("blackScreenDesc"))
+    SafeSetText(AntiStompToggleElem, T("antiStompTitle"), T("antiStompDesc"))
+    SafeSetText(AutoUncuffToggleElem, T("autoUncuffTitle"), T("autoUncuffDesc"))
+    SafeSetText(LangToggleElem, T("langToggleTitle"), T("langToggleDesc"))
+    SafeSetText(LangDropdownElem, T("langSelectTitle"), T("langSelectDesc"))
+    SafeSetText(NormalModeToggleElem, T("normalModeTitle"), T("normalModeDesc"))
+    SafeSetText(OpenAllFarmBtnElem, T("kaiTanOpenAllFarmTitle"), T("kaiTanOpenAllFarmDesc"))
+    RefreshBlackScreenTexts()
+end
+
+LangToggleElem = Tabs.Lang:AddToggle("LanguageSystemToggle", {
+    Title = T("langToggleTitle"),
+    Description = T("langToggleDesc"),
+    Default = false,
+    Callback = function(state)
+        local ok = pcall(function()
+            LanguageEnabled = state and true or false
+            SaveConfig()
+            ApplyLanguageSafe()
+            Notify("เลือกภาษาต่าง", LanguageEnabled and T("langToggleOn") or T("langToggleOff"), 2.5)
+        end)
+        if not ok then Notify("เลือกภาษาต่าง", "เปลี่ยนสถานะภาษาไม่สำเร็จ", 2.5) end
+    end
+})
+
+LangDropdownElem = Tabs.Lang:AddDropdown("LanguageDropdown", {
+    Title = T("langSelectTitle"),
+    Description = T("langSelectDesc"),
+    Values = { "ภาษาไทย", "ภาษาอังกฤษ", "ภาษาจีน" },
+    Multi = false,
+    Default = LANG_CODE_TO_LABEL[SelectedLanguage] or "ภาษาไทย",
+    Callback = function(value)
+        local ok = pcall(function()
+            SelectedLanguage = NormalizeLangValue(value)
+            SaveConfig()
+            if LanguageEnabled then
+                ApplyLanguageSafe()
+                Notify("เลือกภาษาต่าง", T("langChanged"), 2.5)
+            end
+        end)
+        if not ok then Notify("เลือกภาษาต่าง", "เลือกภาษาไม่สำเร็จ", 2.5) end
+    end
+})
+
+Window:SelectTab(1)
+LoadStats()
+ScanPlayersForStaff()
+
+task.spawn(function()
+    local df = LP:WaitForChild("DataFolder", 15)
+    local curr = df and df:WaitForChild("Currency", 15)
+    if curr then
+        serverStartMoney = curr.Value
+        RefreshBlackScreenTexts()
+        curr:GetPropertyChangedSignal("Value"):Connect(function() RefreshBlackScreenTexts() end)
+    end
+end)
+
+if NormalModeEnabled then
+    ApplyNormalMode(true)
+else
+    KaiTanModeEnabled = true
+    HasOpenedVaultDoor = false
+    VaultSessionCompleted = false
+    AntiStompEnabled = false
+    AntiReportOccasionalEnabled = true
+    SetAntiReportState(false, true)
+    AntiStaffEnabled = true
+    AutoFarmEnabled = true
+    IsLocking = true
+    SetBlackScreen(true)
+    ActivateKaiTanMode(true)
+end
+]=]
+
+if writefile then
+    pcall(function() writefile("NemoAutoFarm_Cache.lua", SELF_SCRIPT_SOURCE) end)
+end
+
+local fn, err = loadstring(SELF_SCRIPT_SOURCE)
+if fn then fn() else warn("[nemo] Syntax Error:", err) end
